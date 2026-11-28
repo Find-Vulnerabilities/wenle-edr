@@ -86,8 +86,8 @@ use std::sync::Arc;
 use std::time::Instant;
 
 use av_core::{
-    AvPaths, FileScanReport, ScanOptions, ScanReport, ScanStats, ScanTarget, Verdict,
-    VerdictThresholds,
+    AvPaths, Detection, DetectionSource, FileScanReport, ScanOptions, ScanReport, ScanStats,
+    ScanTarget, Severity, Verdict, VerdictThresholds,
 };
 use av_rules::database::RuleDatabase;
 use av_rules::scanner::Scanner;
@@ -149,6 +149,11 @@ pub struct ScanRequest {
     pub database: PathBuf,
     /// How to scan, from the configuration.
     pub options: ScanOptions,
+    /// Run the CPU emulator on suspicious/unknown PE files.
+    ///
+    /// Set only by the GUI when the user enabled deep-scan; the service and
+    /// realtime watcher never read it.
+    pub deep_scan: bool,
     /// Where the bands fall, from the configuration.
     pub thresholds: VerdictThresholds,
     /// Whether to load the Windows catalog index for the trust layer.
@@ -194,6 +199,7 @@ impl ScanRequest {
             thresholds: config.scanning.thresholds,
             catalog: options.trust,
             options,
+            deep_scan: config.scanning.deep_scan,
             threads: bounded_workers(config.scanning.threads),
             excluded_paths: config.general.exclusions.clone(),
             protected: paths,
@@ -745,7 +751,7 @@ fn scan_one(
     // Clearing the cap makes that the only path.
     options.max_file_size = None;
 
-    let report = engine.scan_with(scanner, path, &data, &options);
+    let mut report = engine.scan_with(scanner, path, &data, &options);
     handle.file_done(&display, size);
 
     // Before the verdict is looked at, because a declined file's verdict is
@@ -754,6 +760,29 @@ fn scan_one(
     // the accounting the two predicates exist to keep apart.
     if av_scan::own::is_product_file(&report) || av_scan::own::is_foreign_rule_source(&report) {
         return Outcome::Declined(Box::new(report));
+    }
+
+    if request.deep_scan
+        && report.kind == av_core::FileKind::Pe
+        && matches!(report.verdict(), Verdict::Suspicious | Verdict::Unknown)
+    {
+        if let Some(detection) = deep_scan_detection(path, &request.thresholds) {
+            report.assessment.score = report
+                .assessment
+                .score
+                .saturating_add(detection.score)
+                .min(av_core::Assessment::MAX_SCORE);
+            let score = report.assessment.score;
+            report.assessment.verdict = if detection.decisive || score >= request.thresholds.malicious
+            {
+                Verdict::Malicious
+            } else if score >= request.thresholds.suspicious {
+                Verdict::Suspicious
+            } else {
+                report.assessment.verdict
+            };
+            report.assessment.detections.push(detection);
+        }
     }
 
     let worth_showing = report.is_detection() || report.verdict() == Verdict::Unknown;
@@ -768,6 +797,100 @@ fn scan_one(
     handle.found();
     let _ = events.send(ScanEvent::Finding(Box::new(report.clone())));
     Outcome::Found(Box::new(report))
+}
+
+/// Run the optional CPU emulator on one suspicious or unknown PE file.
+///
+/// No-ops when the worker or the engine is not installed. A missing emulator
+/// must not turn a scan into a failure: static findings are still the answer.
+fn deep_scan_detection(path: &Path, thresholds: &VerdictThresholds) -> Option<Detection> {
+    let worker = deep_scan_worker()?;
+    let stamp = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|duration| duration.as_nanos())
+        .unwrap_or(0);
+    let out = std::env::temp_dir().join(format!("wenle-deep-{}-{stamp}", std::process::id()));
+    let output = std::process::Command::new(&worker)
+        .arg("--sample")
+        .arg(path)
+        .arg("--out")
+        .arg(&out)
+        .args(["--seconds", "15"])
+        .output();
+    let output = match output {
+        Ok(output) => output,
+        Err(error) => {
+            log::warn!("deep scan could not start {}: {error}", worker.display());
+            return None;
+        }
+    };
+    if !output.status.success() {
+        log::warn!(
+            "deep scan of {} failed: {}",
+            path.display(),
+            String::from_utf8_lossy(&output.stderr).trim()
+        );
+        let _ = std::fs::remove_dir_all(&out);
+        return None;
+    }
+    let summary: serde_json::Value = match serde_json::from_slice(&output.stdout) {
+        Ok(value) => value,
+        Err(error) => {
+            log::warn!("deep scan of {} returned no JSON: {error}", path.display());
+            let _ = std::fs::remove_dir_all(&out);
+            return None;
+        }
+    };
+    let score = summary
+        .get("score")
+        .and_then(|value| value.as_u64())
+        .unwrap_or(0)
+        .min(u16::MAX as u64) as u16;
+    let finding_count = summary
+        .get("findings")
+        .and_then(|value| value.as_array())
+        .map(|findings| findings.len())
+        .unwrap_or(0);
+    let decisive = summary
+        .get("decisive")
+        .and_then(|value| value.as_bool())
+        .unwrap_or(false);
+    let _ = std::fs::remove_dir_all(&out);
+    if score == 0 && finding_count == 0 {
+        return None;
+    }
+    let severity = if decisive || score >= thresholds.malicious {
+        Severity::High
+    } else {
+        Severity::Medium
+    };
+    Some(Detection {
+        rule_id: "sandbox/mwemu".to_string(),
+        description: format!(
+            "CPU emulation scored {score} with {finding_count} behavioural finding(s)"
+        ),
+        severity,
+        source: DetectionSource::Behavior,
+        score,
+        threat: None,
+        locations: Vec::new(),
+        decisive,
+        incontestable: decisive,
+        container: None,
+    })
+}
+
+/// Where the native MWEmu worker lives, if it is installed.
+fn deep_scan_worker() -> Option<PathBuf> {
+    let candidates = [
+        std::env::var_os("WENLE_MWEMU_WORKER").map(PathBuf::from),
+        Some(PathBuf::from(r"C:\WenleAV\wenle-mwemu.exe")),
+        Some(PathBuf::from("wenle-mwemu.exe")),
+    ];
+    candidates
+        .into_iter()
+        .flatten()
+        .find(|candidate| candidate.is_file())
 }
 
 /// Read a file, refusing rather than truncating one that grew past the limit.

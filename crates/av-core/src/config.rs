@@ -170,6 +170,12 @@ pub struct ScanningConfig {
     pub heuristics: bool,
     pub memory: bool,
     pub archives: bool,
+    /// Run the optional CPU emulator on suspicious/unknown PE files.
+    ///
+    /// Off by default and read only by the GUI scan job. The realtime watcher
+    /// and the service never start the emulator: deep scan is a deliberate,
+    /// slow, user-requested second opinion.
+    pub deep_scan: bool,
     pub trust: bool,
     pub stop_on_first: bool,
     pub per_file_timeout_secs: Option<u64>,
@@ -200,6 +206,7 @@ impl Default for ScanningConfig {
             heuristics: true,
             memory: false,
             archives: true,
+            deep_scan: false,
             trust: true,
             stop_on_first: false,
             per_file_timeout_secs: Some(30),

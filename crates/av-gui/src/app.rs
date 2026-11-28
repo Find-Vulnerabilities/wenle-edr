@@ -3310,6 +3310,16 @@ impl GuiApp {
         );
         ui.checkbox(&mut edited.scanning.archives, "Look inside archives");
         ui.checkbox(
+            &mut edited.scanning.deep_scan,
+            "Deep scan with the CPU emulator",
+        )
+        .on_hover_text(
+            "Off by default. When this window starts a scan, a PE file whose \
+             static verdict is suspicious or unknown is also run under the \
+             optional MWEmu CPU emulator. The service and realtime watcher \
+             never use the emulator.",
+        );
+        ui.checkbox(
             &mut edited.scanning.heuristics,
             "Run the structural heuristics",
         );
