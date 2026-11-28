@@ -766,7 +766,11 @@ fn scan_one(
         && report.kind == av_core::FileKind::Pe
         && matches!(report.verdict(), Verdict::Suspicious | Verdict::Unknown)
     {
-        if let Some(detection) = deep_scan_detection(path, &request.thresholds) {
+        if let Some(detection) = av_scan::deep_scan::detection(
+            path,
+            &request.thresholds,
+            Some(15),
+        ) {
             report.assessment.score = report
                 .assessment
                 .score

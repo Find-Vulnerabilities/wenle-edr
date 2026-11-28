@@ -345,6 +345,7 @@ impl RealtimeService {
         paths: &AvPaths,
         engine: Arc<ScanEngine>,
         policy: QuarantinePolicy,
+        deep_scan: bool,
     ) -> Result<Self> {
         let plan = WatchPlan::from_config(config, paths);
         let exclusions = ExclusionSet::for_paths(paths);
@@ -383,6 +384,7 @@ impl RealtimeService {
                         exclusions: &exclusions,
                         options: &options,
                         acts_on_detections: acts,
+                        deep_scan,
                     };
                     let stats = run(&plan, scanner, &watch_events, &out_tx, &stop, window);
                     // The receiver is gone only when `stop` has already given up
@@ -464,6 +466,8 @@ struct Scanner<'a> {
     options: &'a ScanOptions,
     /// Whether a confirmed detection is acted on. See [`crate::finding::disposition`].
     acts_on_detections: bool,
+    /// The separately configured realtime emulator switch.
+    deep_scan: bool,
 }
 
 impl Scanner<'_> {
@@ -549,7 +553,7 @@ impl Scanner<'_> {
             return None;
         }
 
-        let report = self.engine.scan_file(path, self.options);
+        let mut report = self.engine.scan_file(path, self.options);
         if report
             .error
             .as_deref()
@@ -565,6 +569,37 @@ impl Scanner<'_> {
             );
             return None;
         }
+        if self.deep_scan
+            && report.kind == av_core::FileKind::Pe
+            && matches!(
+                report.verdict(),
+                av_core::Verdict::Suspicious | av_core::Verdict::Unknown
+            )
+        {
+            if let Some(detection) = av_scan::deep_scan::detection(
+                path,
+                self.engine.thresholds(),
+                Some(15),
+            ) {
+                let thresholds = self.engine.thresholds();
+                report.assessment.score = report
+                    .assessment
+                    .score
+                    .saturating_add(detection.score)
+                    .min(av_core::Assessment::MAX_SCORE);
+                let score = report.assessment.score;
+                report.assessment.verdict =
+                    if detection.decisive || score >= thresholds.malicious {
+                        av_core::Verdict::Malicious
+                    } else if score >= thresholds.suspicious {
+                        av_core::Verdict::Suspicious
+                    } else {
+                        report.assessment.verdict
+                    };
+                report.assessment.detections.push(detection);
+            }
+        }
+
         stats.files_scanned += 1;
 
         match disposition(report.verdict(), self.acts_on_detections) {
@@ -1329,7 +1364,7 @@ rule realtime_marker {
             };
 
             let service =
-                RealtimeService::start(&config, &paths, engine, QuarantinePolicy::default())
+                RealtimeService::start(&config, &paths, engine, QuarantinePolicy::default(), false)
                     .expect("the service starts");
             assert!(
                 service.is_watching(),
@@ -1433,6 +1468,7 @@ rule realtime_marker {
                 &AvPaths::with_data_dir(temp.path().join("install"), &data),
                 Arc::new(ScanEngine::new(database)),
                 QuarantinePolicy::default(),
+                false,
             )
             .expect("the service starts");
 
@@ -1500,6 +1536,7 @@ rule realtime_marker {
                 exclusions: &exclusions,
                 options: &options,
                 acts_on_detections: false,
+                deep_scan: false,
             };
             let mut stats = ServiceStats::default();
 

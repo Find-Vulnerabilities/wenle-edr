@@ -170,12 +170,19 @@ pub struct ScanningConfig {
     pub heuristics: bool,
     pub memory: bool,
     pub archives: bool,
-    /// Run the optional CPU emulator on suspicious/unknown PE files.
+    /// Run the optional CPU emulator for a **GUI manual scan** on
+    /// suspicious/unknown PE files.
     ///
-    /// Off by default and read only by the GUI scan job. The realtime watcher
-    /// and the service never start the emulator: deep scan is a deliberate,
-    /// slow, user-requested second opinion.
+    /// Separate from [`Self::monitor_deep_scan`] on purpose: a user may want
+    /// the slow emulator for a scan they asked for and not for every file the
+    /// watcher sees, or the other way round.
     pub deep_scan: bool,
+    /// Run the optional CPU emulator for a **realtime monitoring** scan on
+    /// suspicious/unknown PE files.
+    ///
+    /// This is the switch the service reads. It never makes the watcher start
+    /// the emulator for clean or already-malicious files.
+    pub monitor_deep_scan: bool,
     pub trust: bool,
     pub stop_on_first: bool,
     pub per_file_timeout_secs: Option<u64>,
@@ -207,6 +214,7 @@ impl Default for ScanningConfig {
             memory: false,
             archives: true,
             deep_scan: false,
+            monitor_deep_scan: false,
             trust: true,
             stop_on_first: false,
             per_file_timeout_secs: Some(30),

@@ -3311,13 +3311,22 @@ impl GuiApp {
         ui.checkbox(&mut edited.scanning.archives, "Look inside archives");
         ui.checkbox(
             &mut edited.scanning.deep_scan,
-            "Deep scan with the CPU emulator",
+            "Deep scan manual scans with the CPU emulator",
         )
         .on_hover_text(
-            "Off by default. When this window starts a scan, a PE file whose \
-             static verdict is suspicious or unknown is also run under the \
-             optional MWEmu CPU emulator. The service and realtime watcher \
-             never use the emulator.",
+            "Off by default. A PE file whose static verdict is suspicious or \
+             unknown is also run under the optional MWEmu CPU emulator when \
+             this window starts a scan.",
+        );
+        ui.checkbox(
+            &mut edited.scanning.monitor_deep_scan,
+            "Deep scan file monitoring with the CPU emulator",
+        )
+        .on_hover_text(
+            "Off by default. The realtime watcher runs suspicious or unknown \
+             PE files under the optional MWEmu CPU emulator. This is separate \
+             from the manual-scan switch and follows the saved configuration \
+             the service reads at startup.",
         );
         ui.checkbox(
             &mut edited.scanning.heuristics,

@@ -1399,7 +1399,13 @@ impl Host {
     /// Build and arm the watcher, turning either outcome into a state.
     fn spawn_realtime(&mut self, config: &RealtimeConfig) -> RealtimeState {
         let policy = QuarantinePolicy::from(&self.loaded.config.quarantine);
-        match RealtimeService::start(config, &self.paths, Arc::clone(&self.engine.engine), policy) {
+        match RealtimeService::start(
+            config,
+            &self.paths,
+            Arc::clone(&self.engine.engine),
+            policy,
+            self.loaded.config.scanning.monitor_deep_scan,
+        ) {
             Ok(service) => {
                 let state = realtime_state_of(config, service.plan());
                 self.realtime = Some(service);

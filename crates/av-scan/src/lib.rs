@@ -53,6 +53,7 @@
 pub mod ai;
 pub mod archive;
 pub mod blocklist;
+pub mod deep_scan;
 pub mod engine;
 pub mod heuristics;
 pub mod kind;
