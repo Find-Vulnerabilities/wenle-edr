@@ -292,6 +292,19 @@ function Invoke-Install {
             }
         }
 
+        # Keep SERVICE_STOP away from every interactive/administrator token.
+        # SYSTEM keeps it for service maintenance. The numeric masks are used
+        # rather than the short SDDL letters: the letters are easy to get
+        # wrong, and a wrong one can either leave Stop allowed or lock the
+        # whole service object out of OpenService.
+        $serviceSddl = 'D:(A;;0x000F01FF;;;SY)(A;;0x000F01DF;;;BA)(A;;0x000200DD;;;IU)'
+        & sc.exe sdset WenleAvService $serviceSddl | Out-Null
+        if ($LASTEXITCODE -ne 0) {
+            Write-Log 'could not apply the SERVICE_STOP protection' 'WARN'
+        } else {
+            Write-Log 'service STOP is denied to administrators and interactive users'
+        }
+
         $driver = Get-Service -Name WenleAvFilter -ErrorAction SilentlyContinue
         if (-not $driver) {
             Write-Log 'installing the kernel driver'
