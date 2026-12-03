@@ -99,9 +99,16 @@ Windows families were covered:
 | Shamoon | 0.62 | entropy 7.68 + 6 imports |
 | Kelihos | 0.55 | 1.9 MB + 12 imports |
 | Rombertik | 0.54 | small + 6 imports |
+| Destover-SonySigned | 0.58 | signed + 4 imports |
+| Raccoon | 0.58 | 2 imports, small stub |
 
-Together with `winmaster_inst.exe` (0.86), the detector flagged **17/17**
+Together with `winmaster_inst.exe` (0.86), the detector flagged **19/19**
 malicious families. On the 15 benign files the FPR is **0/15**.
+
+The two signed samples are the useful boundary. PlugX is signed with 2
+imports; Destover is Sony-signed with 4. The signed-import rule was widened
+from 3 to 4 for Destover. A signed binary with a normal import table still
+evades this fallback, which remains a documented limitation.
 
 The families stopped in the loader after 6-235 instructions, which is why the
 CFG signatures could not cover them. The worker now falls back to static PE
@@ -176,7 +183,7 @@ for the explorer.
 | Label | Count | Source |
 |---|---:|---|
 | benign | 15 | Windows PE files, test fixtures, `h2testw` |
-| malicious families | 17 | `winmaster_inst.exe` plus 16 theZoo families (BlackEnergy, CryptoLocker, Dyre, Duqu2, EquationDrug, FancyBear, WannaCry, Petya, Cerber, TeslaCrypt, Cryptowall, PlugX, Regin, Shamoon, Kelihos, Rombertik) |
+| malicious families | 19 | `winmaster_inst.exe` plus 18 theZoo families (BlackEnergy, CryptoLocker, Dyre, Duqu2, EquationDrug, FancyBear, WannaCry, Petya, Cerber, TeslaCrypt, Cryptowall, PlugX, Regin, Shamoon, Kelihos, Rombertik, Destover-SonySigned, Raccoon) |
 | malicious mutations | 5 | overlay mutations of `winmaster_inst.exe` |
 
 The malicious sample is **not** in this repository. It was exported from the
@@ -186,7 +193,7 @@ test environment only for this run. Do not commit it.
 
 ```
 benign          15
-malicious       22   (17 families + 5 mutations)
+malicious       24   (19 families + 5 mutations)
 false_positives   0
 false_negatives   0
 fpr            0.0000

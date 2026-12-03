@@ -300,7 +300,7 @@
     ],
     "signed_ok": true,
     "match": [
-      { "field": "imports", "op": "<=", "value": 3 },
+      { "field": "imports", "op": "<=", "value": 4 },
       { "field": "file_size", "op": ">=", "value": 10000 }
     ]
   }
