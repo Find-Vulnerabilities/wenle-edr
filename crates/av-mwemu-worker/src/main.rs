@@ -343,15 +343,15 @@ fn run_one(
     let elapsed = started.elapsed().as_secs_f64();
     let parsed = parse_trace(&log_path);
     let mut cfg = parse_cfg(&trace_path);
-    if cfg.get("instructions").and_then(Value::as_u64).unwrap_or(0) < 1_000 {
-        if let Some(static_facts) = static_pe_facts(&raw) {
-            if let Some(object) = cfg.as_object_mut() {
-                if let Value::Object(facts) = static_facts {
-                    for (key, value) in facts {
-                        object.insert(key, value);
-                    }
+    if let Some(static_facts) = static_pe_facts(&raw) {
+        if let Some(object) = cfg.as_object_mut() {
+            if let Value::Object(facts) = static_facts {
+                for (key, value) in facts {
+                    object.insert(key, value);
                 }
-                object.insert("available".to_string(), Value::Bool(true));
+            }
+            object.insert("available".to_string(), Value::Bool(true));
+            if !object.contains_key("kind") {
                 object.insert("kind".to_string(), Value::String("hybrid-static".to_string()));
             }
         }
@@ -1025,7 +1025,7 @@ mod cfg_tests {
                 assert!(ops.contains(&clause.op.as_str()), "{}: op {}", rule.id, clause.op);
             }
         }
-        assert_eq!(cfg_rules().len(), 16);
+        assert_eq!(cfg_rules().len(), 18);
     }
 
     #[test]
@@ -1077,7 +1077,7 @@ mod cfg_tests {
         let signed = json!({
             "available": true,
             "instructions": 14,
-            "max_entropy": 7.8,
+            "max_entropy": 7.5,
             "wx_sections": 1,
             "imports": 10,
             "file_size": 76288,

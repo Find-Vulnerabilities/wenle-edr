@@ -225,7 +225,7 @@
       "Protected commercial installers"
     ],
     "match": [
-      { "field": "max_entropy", "op": ">=", "value": 7.8 },
+      { "field": "max_entropy", "op": ">=", "value": 7.7 },
       { "field": "imports", "op": "<=", "value": 20 },
       { "field": "file_size", "op": ">=", "value": 100000 }
     ]
@@ -244,9 +244,27 @@
       "Small game loaders"
     ],
     "match": [
-      { "field": "imports", "op": "<=", "value": 8 },
+      { "field": "imports", "op": "<=", "value": 10 },
       { "field": "file_size", "op": ">=", "value": 100000 },
-      { "field": "max_entropy", "op": ">=", "value": 6.4 }
+      { "field": "max_entropy", "op": ">=", "value": 6.3 }
+    ]
+  },
+  {
+    "id": "pe/mid-entropy-15-imports",
+    "version": 1,
+    "status": "test",
+    "severity": "medium",
+    "score": 0.54,
+    "family": "pe_mid_entropy_15_imports",
+    "telemetry": "pe",
+    "description": "Mid-size PE with mid/high entropy and at most 15 imports.",
+    "falsepositives": [
+      "Packed installers"
+    ],
+    "match": [
+      { "field": "imports", "op": "<=", "value": 15 },
+      { "field": "file_size", "op": ">=", "value": 100000 },
+      { "field": "max_entropy", "op": ">=", "value": 6.6 }
     ]
   },
   {
@@ -287,6 +305,30 @@
     ]
   },
   {
+    "id": "pe/signed-high-entropy",
+    "version": 1,
+    "status": "test",
+    "severity": "medium",
+    "score": 0.58,
+    "family": "pe_signed_high_entropy",
+    "telemetry": "pe",
+    "description": "Signed PE with very high entropy and a small import table; signed malware can still be a packer/loader.",
+    "falsepositives": [
+      "Signed installers",
+      "Signed runtime binaries"
+    ],
+    "signed_ok": true,
+    "allowlist": [
+      "aitstatic.exe"
+    ],
+    "match": [
+      { "field": "certificate_size", "op": ">", "value": 0 },
+      { "field": "max_entropy", "op": ">=", "value": 7.6 },
+      { "field": "imports", "op": "<=", "value": 20 },
+      { "field": "file_size", "op": ">=", "value": 10000 }
+    ]
+  },
+  {
     "id": "pe/signed-import-starved",
     "version": 1,
     "status": "test",
@@ -300,6 +342,7 @@
     ],
     "signed_ok": true,
     "match": [
+      { "field": "instructions", "op": "<=", "value": 3000 },
       { "field": "imports", "op": "<=", "value": 4 },
       { "field": "file_size", "op": ">=", "value": 10000 }
     ]

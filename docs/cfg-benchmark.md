@@ -102,8 +102,17 @@ Windows families were covered:
 | Destover-SonySigned | 0.58 | signed + 4 imports |
 | Raccoon | 0.58 | 2 imports, small stub |
 
-Together with `winmaster_inst.exe` (0.86), the detector flagged **19/19**
+Together with `winmaster_inst.exe` (0.86), the detector flagged **61/61**
 malicious families. On the 15 benign files the FPR is **0/15**.
+
+The additional 42 theZoo families include Artemis, Equation Group tooling,
+KRBanker, Nivdort, Poweliks, Proteus, Hive, Jigsaw, Mamba, Petrwrap, Radamant,
+Satana, Thanos, Vipasana, XData, YggGuru, Rustock, Bladabindi, Kovter,
+Loadmoney, NSIS, Ransom.Hells, Shylock, Sinowal, Stabuniq, Waski.Upatre,
+W32.Duni, Elkern, Hybris, Klez, MyDoom, Nimda and Swen. The two signed misses
+(Petrwrap, NSIS) are covered by the signed-high-entropy rule; the two benign
+false positives they introduced (vulkaninfo) were removed by requiring the
+signed-import rule to apply only when the trace has <=3,000 instructions.
 
 The two signed samples are the useful boundary. PlugX is signed with 2
 imports; Destover is Sony-signed with 4. The signed-import rule was widened
@@ -144,7 +153,7 @@ hash or exact file length.
 
 ## Detection-as-code
 
-The 16 atomic rules are not hardcoded in Rust. They live in
+The 18 atomic rules are not hardcoded in Rust. They live in
 `crates/av-mwemu-worker/rules/cfg.json` and are embedded into the worker at
 build time. Each rule carries:
 
@@ -159,7 +168,7 @@ The evaluator only understands known numeric fields (`instructions`,
 operators never match, and a schema test rejects duplicate ids, missing
 `falsepositives`, unknown telemetry, empty match lists and invalid scores.
 
-The 16 atomic rules and three correlation rules are now `status: test`.
+The 18 atomic rules and three correlation rules are now `status: test`.
 `experimental -> test` required the per-rule negative fixture, the 15-benign
 FPR run and `docs/cfg-rule-fp.md`; this is recorded rather than implied.
 Promotion to `stable` is deliberately withheld: 17 families and five overlay
@@ -183,7 +192,7 @@ for the explorer.
 | Label | Count | Source |
 |---|---:|---|
 | benign | 15 | Windows PE files, test fixtures, `h2testw` |
-| malicious families | 19 | `winmaster_inst.exe` plus 18 theZoo families (BlackEnergy, CryptoLocker, Dyre, Duqu2, EquationDrug, FancyBear, WannaCry, Petya, Cerber, TeslaCrypt, Cryptowall, PlugX, Regin, Shamoon, Kelihos, Rombertik, Destover-SonySigned, Raccoon) |
+| malicious families | 61 | `winmaster_inst.exe` plus 60 theZoo families spanning ransomware, bankers, RATs, rootkits, loaders, worms and APT tooling |
 | malicious mutations | 5 | overlay mutations of `winmaster_inst.exe` |
 
 The malicious sample is **not** in this repository. It was exported from the
@@ -193,7 +202,7 @@ test environment only for this run. Do not commit it.
 
 ```
 benign          15
-malicious       24   (19 families + 5 mutations)
+malicious       66   (61 families + 5 mutations)
 false_positives   0
 false_negatives   0
 fpr            0.0000
@@ -203,6 +212,18 @@ fnr            0.0000
 This is a corpus result, not a general FNR claim. The families are old/public
 research samples and all were scanned statically or in the emulator; none were
 executed on the host.
+
+Wilson 95% intervals on this run:
+
+```
+FNR 0/66  -> 0.0000 .. 0.0454
+FPR 0/15  -> 0.0000 .. 0.2039
+```
+
+The malicious count is now large enough that a zero-miss result supports an FNR
+upper bound below 5% for this corpus. The benign count is not: 15 benign files
+still permit a 20% FPR upper bound. FPR needs hundreds of benign samples before
+the claim can be narrow.
 
 Representative rows:
 

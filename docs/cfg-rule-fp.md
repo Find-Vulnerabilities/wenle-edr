@@ -13,6 +13,7 @@ measured benign sample hit it and the rule was changed or scoped.
 | `cfg/volume` | 1 | `vulkaninfo-1-999-0-0-0.exe` | 0.78 | same binary, different name | same density guard |
 | `pe/high-entropy` | 1 | `aitstatic.exe` | 0.62 | Microsoft-signed, entropy 7.74 | signed PE (`certificate_size > 0`) excluded from static rules |
 | `pe/high-entropy` | 1 | `MRT.exe` | 0.60 | Microsoft-signed, entropy 7.54 | same signed-PE exclusion |
+| `pe/signed-import-starved` | 1 | `vulkaninfo.exe`, `vulkaninfo-1-999-0-0-0.exe` | 0.58 | signed, 2 imports, but 26k-instruction trace | rule now requires `instructions <= 3000` (loader-stopped only) |
 
 After the guard, the 15-sample benign corpus is 0/15 flagged. The
 `vulkaninfo.exe` name is also present in the `cfg/address-starvation`
@@ -38,6 +39,7 @@ pe/mid-entropy-import-starved test
 pe/small-mid-entropy-import-starved test
 pe/large-import-starved test
 pe/signed-import-starved test
+pe/signed-high-entropy test
 corr/cfg-volume-address-starvation test
 corr/cfg-volume-call-star          test
 corr/pe-wx-entropy                 test
