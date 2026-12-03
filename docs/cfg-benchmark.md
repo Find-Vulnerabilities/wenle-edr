@@ -17,10 +17,22 @@ cfg_volume
 cfg_branch_density
   5,000+ instructions
   conditional-branch density >= 0.22
+
+cfg_call_starvation
+  20,000+ instructions, 5,000+ branches, density >= 0.22, <= 3 calls
+
+cfg_address_starvation
+  20,000+ instructions, 5,000+ branches, density >= 0.22,
+  <= 2,000 unique addresses, unique/instruction <= 0.05
+
+cfg_return_starvation
+  20,000+ instructions, 5,000+ branches, density >= 0.22, <= 3 returns
 ```
 
-Both rules use only `trace.csv`; API names are not consulted. A score of 0.5
-or more is treated as flagged for this benchmark.
+All rules use only `trace.csv`; API names are not consulted. A score of 0.5
+or more is treated as flagged for this benchmark. The starvation rules require
+the density guard on purpose: `sppsvc.exe` is also call/address-starved
+(calls=6, unique=82) but its density is 0.166, so it must not be convicted.
 
 The snapshot explorer (`--explore`) is separate. It is bounded by
 `WENLE_MWEMU_EXPLORE_BUDGET` (default 64) and returns:
@@ -63,7 +75,7 @@ Representative rows:
 | benign | `notepad.exe` | 1,693 | 22 | 0.25 | environment_probe |
 | benign | `sppsvc.exe` | 85,969 | 14,321 | 0.00 | |
 | benign | `vulkaninfo.exe` | 69,966 | 12,185 | 0.00 | |
-| malicious | `winmaster_inst.exe` | 53,847 | 15,518 | 0.78 | cfg_volume |
+| malicious | `winmaster_inst.exe` | 85,048 | 25,193 | 0.78 | cfg_volume; cfg_branch_density; cfg_call_starvation; cfg_address_starvation; cfg_return_starvation |
 
 The first large-benign run produced three false positives (`sppsvc.exe`,
 `vulkaninfo.exe`, `vulkaninfo-1-999-0-0-0.exe`). Their branch density is

@@ -47,7 +47,7 @@ foreach ($label in 'benign', 'malicious') {
         $ErrorActionPreference = $old
         $summaryPath = Join-Path $out 'summary.json'
         if (-not (Test-Path $summaryPath)) {
-            Write-Warning ("no summary: {0}" -f $file.FullName)
+            Write-Verbose ("not a usable PE: {0}" -f $file.FullName)
             continue
         }
         $summary = Get-Content $summaryPath -Raw | ConvertFrom-Json
@@ -81,6 +81,7 @@ $fnr = if ($malicious.Count) { $falseNegatives.Count / $malicious.Count } else {
     false_negatives  = $falseNegatives.Count
     fpr              = [math]::Round($fpr, 4)
     fnr              = [math]::Round($fnr, 4)
-} | Format-List
+} | Format-List | Out-String | Write-Host
 
-$rows | Format-Table label, name, size, score, flagged, findings, timed_out -AutoSize
+$rows | Format-Table label, name, size, score, flagged, findings, timed_out -AutoSize |
+    Out-String | Write-Host

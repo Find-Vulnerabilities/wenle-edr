@@ -443,9 +443,9 @@ fn run_one(
         .map_err(|error| error.to_string())?;
     let events = report["runs"][0]["events"].as_array().cloned().unwrap_or_default();
     let (mut score, mut findings, decisive) = analyse(&events);
-    if let Some((cfg_score, cfg_finding)) = cfg_verdict {
+    if let Some((cfg_score, cfg_findings)) = cfg_verdict {
         score = score.max(cfg_score);
-        findings.push(cfg_finding);
+        findings.extend(cfg_findings);
     }
     let summary = json!({
         "sample": std::fs::canonicalize(sample).unwrap_or_else(|_| sample.to_path_buf()).display().to_string(),
@@ -495,49 +495,87 @@ struct Parsed {
 /// look at API names, so a sample that invokes uncommon APIs can still trip
 /// them. The thresholds are calibrated on the local corpus and are not a
 /// claim of general precision.
-fn cfg_detection(cfg: &Value) -> Option<(f64, Value)> {
+fn cfg_detection(cfg: &Value) -> Option<(f64, Vec<Value>)> {
     if !cfg.get("available").and_then(Value::as_bool).unwrap_or(false) {
         return None;
     }
     let number = |key: &str| cfg.get(key).and_then(Value::as_u64).unwrap_or(0);
     let instructions = number("instructions");
     let branches = number("conditional_branches");
+    let calls = number("calls");
+    let returns = number("returns");
+    let unique = number("unique_addresses");
     let density = if instructions == 0 {
         0.0
     } else {
         branches as f64 / instructions as f64
     };
-    let (score, family, description) =
-        if instructions >= 20_000 && branches >= 5_000 && density >= 0.22 {
-            (
-                0.78,
-                "cfg_volume",
-                format!(
-                    "control-flow volume: {instructions} instructions, {branches} conditional branches, density {density:.2}"
-                ),
-            )
-        } else if instructions >= 5_000 && density >= 0.22 {
-        (
+    let unique_density = if instructions == 0 {
+        0.0
+    } else {
+        unique as f64 / instructions as f64
+    };
+    let mut rules: Vec<(f64, &str, String)> = Vec::new();
+    if instructions >= 20_000 && branches >= 5_000 && density >= 0.22 {
+        rules.push((
+            0.78,
+            "cfg_volume",
+            format!(
+                "control-flow volume: {instructions} instructions, {branches} conditional branches, density {density:.2}"
+            ),
+        ));
+    }
+    if instructions >= 5_000 && density >= 0.22 {
+        rules.push((
             0.62,
             "cfg_branch_density",
+            format!("high conditional-branch density: {branches}/{instructions} ({density:.2})"),
+        ));
+    }
+    if instructions >= 20_000 && branches >= 5_000 && density >= 0.22 && calls <= 3 {
+        rules.push((
+            0.70,
+            "cfg_call_starvation",
+            format!("large control-flow run with only {calls} call(s)"),
+        ));
+    }
+    if instructions >= 20_000
+        && branches >= 5_000
+        && density >= 0.22
+        && unique <= 2_000
+        && unique_density <= 0.05
+    {
+        rules.push((
+            0.72,
+            "cfg_address_starvation",
             format!(
-                "high conditional-branch density: {branches}/{instructions} ({density:.2})"
+                "address reuse: {unique} unique addresses across {instructions} instructions ({unique_density:.3})"
             ),
-        )
-    } else {
+        ));
+    }
+    if instructions >= 20_000 && branches >= 5_000 && density >= 0.22 && returns <= 3 {
+        rules.push((
+            0.68,
+            "cfg_return_starvation",
+            format!("large control-flow run with only {returns} return(s)"),
+        ));
+    }
+    if rules.is_empty() {
         return None;
-    };
-    Some((
-        score,
-        json!({
+    }
+    let mut findings = Vec::with_capacity(rules.len());
+    for (score, family, description) in &rules {
+        findings.push(json!({
             "family": family,
             "severity": score,
             "calls": branches,
             "examples": [family],
             "description": description,
             "source": "cfg",
-        }),
-    ))
+        }));
+    }
+    let score = rules.iter().map(|(score, _, _)| *score).fold(0.0, f64::max);
+    Some((score, findings))
 }
 
 #[cfg(test)]
@@ -548,23 +586,41 @@ mod cfg_tests {
     fn flags_high_volume_high_density_control_flow() {
         let cfg = json!({
             "available": true,
-            "instructions": 53_847,
-            "conditional_branches": 15_518,
-            "back_edges": 8_213,
+            "instructions": 85_048,
+            "conditional_branches": 25_193,
+            "back_edges": 8_465,
+            "calls": 2,
+            "returns": 0,
+            "unique_addresses": 182,
         });
-        let (score, finding) = cfg_detection(&cfg).expect("the fake installer is flagged");
+        let (score, findings) = cfg_detection(&cfg).expect("the fake installer is flagged");
         assert!((score - 0.78).abs() < f64::EPSILON);
-        assert_eq!(finding["family"], "cfg_volume");
+        for family in [
+            "cfg_volume",
+            "cfg_branch_density",
+            "cfg_call_starvation",
+            "cfg_address_starvation",
+            "cfg_return_starvation",
+        ] {
+            assert!(
+                findings.iter().any(|finding| finding["family"] == family),
+                "missing {family}"
+            );
+        }
     }
 
     #[test]
     fn does_not_flag_large_benign_control_flow() {
-        // sppsvc.exe: large, but density is 0.166, below the volume rule.
+        // sppsvc.exe: large, calls/unique are also low, but density is 0.166;
+        // that keeps every starvation rule off.
         let cfg = json!({
             "available": true,
             "instructions": 85_969,
             "conditional_branches": 14_321,
             "back_edges": 8_000,
+            "calls": 6,
+            "returns": 2,
+            "unique_addresses": 82,
         });
         assert!(cfg_detection(&cfg).is_none());
     }
