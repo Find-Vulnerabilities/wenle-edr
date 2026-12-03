@@ -16,7 +16,9 @@ use std::process::{Command, Stdio};
 use std::time::{Duration, Instant};
 
 use regex::Regex;
+use serde::Deserialize;
 use serde_json::{json, Value};
+use std::sync::OnceLock;
 use sha2::{Digest, Sha256};
 
 const EVENT_LIMIT: usize = 200_000;
@@ -493,88 +495,148 @@ struct Parsed {
 /// These deliberately use only shapes in `trace.csv`: instruction volume,
 /// conditional-branch density and the number of executed branches. They do not
 /// look at API names, so a sample that invokes uncommon APIs can still trip
-/// them. The thresholds are calibrated on the local corpus and are not a
-/// claim of general precision.
-fn cfg_detection(cfg: &Value) -> Option<(f64, Vec<Value>)> {
+/// Detection-as-code for the CFG layer.
+///
+/// The rule file is embedded so a deployed worker cannot load a tampered rule
+/// set from disk. Each rule carries the metadata an analyst needs to review it:
+/// id, version, status, severity, confidence, telemetry, false positives and
+/// the clauses that produced the match.
+#[derive(Debug, Deserialize)]
+struct CfgRule {
+    id: String,
+    version: u32,
+    status: String,
+    severity: String,
+    score: f64,
+    family: String,
+    telemetry: String,
+    description: String,
+    falsepositives: Vec<String>,
+    #[serde(rename = "match")]
+    clauses: Vec<CfgClause>,
+}
+
+#[derive(Debug, Deserialize)]
+struct CfgClause {
+    field: String,
+    op: String,
+    value: f64,
+}
+
+#[derive(Clone, Copy, Debug)]
+struct CfgFacts {
+    instructions: f64,
+    branches: f64,
+    calls: f64,
+    returns: f64,
+    unique: f64,
+    density: f64,
+    unique_density: f64,
+}
+
+impl CfgFacts {
+    fn field(self, name: &str) -> Option<f64> {
+        match name {
+            "instructions" => Some(self.instructions),
+            "conditional_branches" => Some(self.branches),
+            "calls" => Some(self.calls),
+            "returns" => Some(self.returns),
+            "unique_addresses" => Some(self.unique),
+            "density" => Some(self.density),
+            "unique_density" => Some(self.unique_density),
+            _ => None,
+        }
+    }
+}
+
+const CFG_RULES_JSON: &str = include_str!("../rules/cfg.json");
+
+fn cfg_rules() -> &'static [CfgRule] {
+    static RULES: OnceLock<Vec<CfgRule>> = OnceLock::new();
+    RULES
+        .get_or_init(|| {
+            serde_json::from_str(CFG_RULES_JSON).expect("embedded rules/cfg.json is valid")
+        })
+        .as_slice()
+}
+
+fn cfg_facts(cfg: &Value) -> Option<CfgFacts> {
     if !cfg.get("available").and_then(Value::as_bool).unwrap_or(false) {
         return None;
     }
-    let number = |key: &str| cfg.get(key).and_then(Value::as_u64).unwrap_or(0);
+    let number = |key: &str| cfg.get(key).and_then(Value::as_u64).unwrap_or(0) as f64;
     let instructions = number("instructions");
     let branches = number("conditional_branches");
-    let calls = number("calls");
-    let returns = number("returns");
     let unique = number("unique_addresses");
-    let density = if instructions == 0 {
+    let density = if instructions == 0.0 {
         0.0
     } else {
-        branches as f64 / instructions as f64
+        branches / instructions
     };
-    let unique_density = if instructions == 0 {
+    let unique_density = if instructions == 0.0 {
         0.0
     } else {
-        unique as f64 / instructions as f64
+        unique / instructions
     };
-    let mut rules: Vec<(f64, &str, String)> = Vec::new();
-    if instructions >= 20_000 && branches >= 5_000 && density >= 0.22 {
-        rules.push((
-            0.78,
-            "cfg_volume",
-            format!(
-                "control-flow volume: {instructions} instructions, {branches} conditional branches, density {density:.2}"
-            ),
-        ));
+    Some(CfgFacts {
+        instructions,
+        branches,
+        calls: number("calls"),
+        returns: number("returns"),
+        unique,
+        density,
+        unique_density,
+    })
+}
+
+fn clause_matches(clause: &CfgClause, facts: CfgFacts) -> bool {
+    let Some(value) = facts.field(&clause.field) else {
+        return false;
+    };
+    match clause.op.as_str() {
+        ">=" => value >= clause.value,
+        ">" => value > clause.value,
+        "<=" => value <= clause.value,
+        "<" => value < clause.value,
+        "==" => (value - clause.value).abs() < f64::EPSILON,
+        _ => false,
     }
-    if instructions >= 5_000 && density >= 0.22 {
-        rules.push((
-            0.62,
-            "cfg_branch_density",
-            format!("high conditional-branch density: {branches}/{instructions} ({density:.2})"),
-        ));
-    }
-    if instructions >= 20_000 && branches >= 5_000 && density >= 0.22 && calls <= 3 {
-        rules.push((
-            0.70,
-            "cfg_call_starvation",
-            format!("large control-flow run with only {calls} call(s)"),
-        ));
-    }
-    if instructions >= 20_000
-        && branches >= 5_000
-        && density >= 0.22
-        && unique <= 2_000
-        && unique_density <= 0.05
-    {
-        rules.push((
-            0.72,
-            "cfg_address_starvation",
-            format!(
-                "address reuse: {unique} unique addresses across {instructions} instructions ({unique_density:.3})"
-            ),
-        ));
-    }
-    if instructions >= 20_000 && branches >= 5_000 && density >= 0.22 && returns <= 3 {
-        rules.push((
-            0.68,
-            "cfg_return_starvation",
-            format!("large control-flow run with only {returns} return(s)"),
-        ));
-    }
-    if rules.is_empty() {
+}
+
+/// Evaluate every rule against the trace facts. A finding keeps the rule's
+/// metadata so a reviewer can explain, suppress or deprecate it individually.
+fn cfg_detection(cfg: &Value) -> Option<(f64, Vec<Value>)> {
+    let facts = cfg_facts(cfg)?;
+    let matched: Vec<&CfgRule> = cfg_rules()
+        .iter()
+        .filter(|rule| rule.clauses.iter().all(|clause| clause_matches(clause, facts)))
+        .collect();
+    if matched.is_empty() {
         return None;
     }
-    let mut findings = Vec::with_capacity(rules.len());
-    for (score, family, description) in &rules {
-        findings.push(json!({
-            "family": family,
-            "severity": score,
-            "calls": branches,
-            "examples": [family],
-            "description": description,
-            "source": "cfg",
-        }));
-    }
-    let score = rules.iter().map(|(score, _, _)| *score).fold(0.0, f64::max);
+    let findings = matched
+        .iter()
+        .map(|rule| {
+            json!({
+                "family": rule.family,
+                "rule_id": rule.id,
+                "version": rule.version,
+                "status": rule.status,
+                "severity": rule.severity,
+                "confidence": rule.score,
+                "telemetry": rule.telemetry,
+                "calls": facts.branches,
+                "examples": [rule.family],
+                "description": rule.description,
+                "falsepositives": rule.falsepositives,
+                "source": "cfg",
+            })
+        })
+        .collect();
+    let score = matched
+        .iter()
+        .map(|rule| rule.score)
+        .fold(0.0, f64::max);
     Some((score, findings))
 }
 
@@ -595,6 +657,7 @@ mod cfg_tests {
         });
         let (score, findings) = cfg_detection(&cfg).expect("the fake installer is flagged");
         assert!((score - 0.78).abs() < f64::EPSILON);
+        assert_eq!(findings.len(), cfg_rules().len());
         for family in [
             "cfg_volume",
             "cfg_branch_density",
@@ -639,6 +702,62 @@ mod cfg_tests {
     fn unavailable_cfg_never_convicts() {
         let cfg = json!({"available": false});
         assert!(cfg_detection(&cfg).is_none());
+    }
+
+    #[test]
+    fn rules_have_reviewable_metadata() {
+        let mut ids = HashSet::new();
+        let fields = [
+            "instructions",
+            "conditional_branches",
+            "calls",
+            "returns",
+            "unique_addresses",
+            "density",
+            "unique_density",
+        ];
+        let ops = [">=", ">", "<=", "<", "=="];
+        let statuses = ["experimental", "test", "stable", "deprecated"];
+        for rule in cfg_rules() {
+            assert!(ids.insert(rule.id.as_str()), "duplicate rule id: {}", rule.id);
+            assert!(!rule.description.is_empty(), "{}: description", rule.id);
+            assert!(statuses.contains(&rule.status.as_str()), "{}: status", rule.id);
+            assert_eq!(rule.telemetry, "cfg", "{}: telemetry", rule.id);
+            assert!(rule.version > 0, "{}: version", rule.id);
+            assert!((0.0..=1.0).contains(&rule.score), "{}: score", rule.id);
+            assert!(!rule.falsepositives.is_empty(), "{}: falsepositives", rule.id);
+            assert!(!rule.clauses.is_empty(), "{}: match", rule.id);
+            for clause in &rule.clauses {
+                assert!(fields.contains(&clause.field.as_str()), "{}: field {}", rule.id, clause.field);
+                assert!(ops.contains(&clause.op.as_str()), "{}: op {}", rule.id, clause.op);
+            }
+        }
+        assert_eq!(cfg_rules().len(), 5);
+    }
+
+    #[test]
+    fn unknown_fields_and_operators_never_match() {
+        let cfg = json!({
+            "available": true,
+            "instructions": 85_048,
+            "conditional_branches": 25_193,
+            "calls": 2,
+            "returns": 0,
+            "unique_addresses": 182,
+        });
+        let facts = cfg_facts(&cfg).expect("facts");
+        let unknown = CfgClause {
+            field: "not_a_field".to_string(),
+            op: ">=".to_string(),
+            value: 1.0,
+        };
+        assert!(!clause_matches(&unknown, facts));
+        let bad_op = CfgClause {
+            field: "instructions".to_string(),
+            op: "contains".to_string(),
+            value: 1.0,
+        };
+        assert!(!clause_matches(&bad_op, facts));
     }
 }
 

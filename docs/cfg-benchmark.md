@@ -34,6 +34,27 @@ or more is treated as flagged for this benchmark. The starvation rules require
 the density guard on purpose: `sppsvc.exe` is also call/address-starved
 (calls=6, unique=82) but its density is 0.166, so it must not be convicted.
 
+## Detection-as-code
+
+The five rules are not hardcoded in Rust. They live in
+`crates/av-mwemu-worker/rules/cfg.json` and are embedded into the worker at
+build time. Each rule carries:
+
+```
+id, version, status, severity, score, family, telemetry,
+description, falsepositives, match[]
+```
+
+The evaluator only understands known numeric fields (`instructions`,
+`conditional_branches`, `calls`, `returns`, `unique_addresses`, `density`,
+`unique_density`) and operators (`>=`, `>`, `<=`, `<`, `==`). Unknown fields or
+operators never match, and a schema test rejects duplicate ids, missing
+`falsepositives`, unknown telemetry, empty match lists and invalid scores.
+
+`status` starts at `experimental`. Promotion to `test`/`stable` requires a
+larger corpus and a per-rule false-positive record; the current one-malicious
+sample is not enough.
+
 The snapshot explorer (`--explore`) is separate. It is bounded by
 `WENLE_MWEMU_EXPLORE_BUDGET` (default 64) and returns:
 

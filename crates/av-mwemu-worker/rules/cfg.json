@@ -1,0 +1,100 @@
+[
+  {
+    "id": "cfg/volume",
+    "version": 1,
+    "status": "experimental",
+    "severity": "high",
+    "score": 0.78,
+    "family": "cfg_volume",
+    "telemetry": "cfg",
+    "description": "Large control-flow volume with high conditional-branch density.",
+    "falsepositives": [
+      "Large generated or packed installers",
+      "JIT-heavy applications that execute many branches"
+    ],
+    "match": [
+      { "field": "instructions", "op": ">=", "value": 20000 },
+      { "field": "conditional_branches", "op": ">=", "value": 5000 },
+      { "field": "density", "op": ">=", "value": 0.22 }
+    ]
+  },
+  {
+    "id": "cfg/branch-density",
+    "version": 1,
+    "status": "experimental",
+    "severity": "medium",
+    "score": 0.62,
+    "family": "cfg_branch_density",
+    "telemetry": "cfg",
+    "description": "High conditional-branch density over a non-trivial control-flow run.",
+    "falsepositives": [
+      "Parser and decompression loops",
+      "Generated state machines"
+    ],
+    "match": [
+      { "field": "instructions", "op": ">=", "value": 5000 },
+      { "field": "density", "op": ">=", "value": 0.22 }
+    ]
+  },
+  {
+    "id": "cfg/call-starvation",
+    "version": 1,
+    "status": "experimental",
+    "severity": "medium",
+    "score": 0.70,
+    "family": "cfg_call_starvation",
+    "telemetry": "cfg",
+    "description": "Large dense control flow with almost no calls.",
+    "falsepositives": [
+      "Fully inlined generated routines",
+      "Packed loaders that have not resolved imports yet"
+    ],
+    "match": [
+      { "field": "instructions", "op": ">=", "value": 20000 },
+      { "field": "conditional_branches", "op": ">=", "value": 5000 },
+      { "field": "density", "op": ">=", "value": 0.22 },
+      { "field": "calls", "op": "<=", "value": 3 }
+    ]
+  },
+  {
+    "id": "cfg/address-starvation",
+    "version": 1,
+    "status": "experimental",
+    "severity": "medium",
+    "score": 0.72,
+    "family": "cfg_address_starvation",
+    "telemetry": "cfg",
+    "description": "Large dense control flow revisiting very few addresses.",
+    "falsepositives": [
+      "Tight interpreter loops",
+      "Trampoline-based runtimes"
+    ],
+    "match": [
+      { "field": "instructions", "op": ">=", "value": 20000 },
+      { "field": "conditional_branches", "op": ">=", "value": 5000 },
+      { "field": "density", "op": ">=", "value": 0.22 },
+      { "field": "unique_addresses", "op": "<=", "value": 2000 },
+      { "field": "unique_density", "op": "<=", "value": 0.05 }
+    ]
+  },
+  {
+    "id": "cfg/return-starvation",
+    "version": 1,
+    "status": "experimental",
+    "severity": "medium",
+    "score": 0.68,
+    "family": "cfg_return_starvation",
+    "telemetry": "cfg",
+    "description": "Large dense control flow with almost no returns.",
+    "falsepositives": [
+      "Tail-call-heavy generated code",
+      "Unpacking stubs that do not return to the loader"
+    ],
+    "match": [
+      { "field": "instructions", "op": ">=", "value": 20000 },
+      { "field": "conditional_branches", "op": ">=", "value": 5000 },
+      { "field": "density", "op": ">=", "value": 0.22 },
+      { "field": "returns", "op": "<=", "value": 3 }
+    ]
+  }
+]
