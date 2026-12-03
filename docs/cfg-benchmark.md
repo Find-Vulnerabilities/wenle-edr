@@ -1,0 +1,103 @@
+# CFG / CPU-emulator benchmark (C5 + D)
+
+This is the first measured baseline for the control-flow detector. It is a
+small local corpus, not a claim of general precision.
+
+## What is measured
+
+The worker runs `wenle-mwemu`, parses the instruction trace, builds the executed
+control-flow metrics, and applies two API-independent rules:
+
+```
+cfg_volume
+  20,000+ instructions
+  5,000+ conditional branches
+  conditional-branch density >= 0.22
+
+cfg_branch_density
+  5,000+ instructions
+  conditional-branch density >= 0.22
+```
+
+Both rules use only `trace.csv`; API names are not consulted. A score of 0.5
+or more is treated as flagged for this benchmark.
+
+The snapshot explorer (`--explore`) is separate. It is bounded by
+`WENLE_MWEMU_EXPLORE_BUDGET` (default 64) and returns:
+
+```
+explored_paths
+explored_edges
+queued_paths
+```
+
+Large packed samples can spend the whole worker timeout in the loader, so the
+volume/density rules are evaluated from the partial trace rather than waiting
+for the explorer.
+
+## Corpus
+
+| Label | Count | Source |
+|---|---:|---|
+| benign | 15 | Windows PE files, test fixtures, `h2testw` |
+| malicious | 1 | `winmaster_inst.exe` (test-signed fake installer, VM) |
+
+The malicious sample is **not** in this repository. It was exported from the
+test environment only for this run. Do not commit it.
+
+## Results
+
+```
+benign          15
+malicious        1
+false_positives   0
+false_negatives   0
+fpr            0.0000
+fnr            0.0000
+```
+
+Representative rows:
+
+| label | name | instructions | branches | score | findings |
+|---|---|---:|---:|---:|---|
+| benign | `notepad.exe` | 1,693 | 22 | 0.25 | environment_probe |
+| benign | `sppsvc.exe` | 85,969 | 14,321 | 0.00 | |
+| benign | `vulkaninfo.exe` | 69,966 | 12,185 | 0.00 | |
+| malicious | `winmaster_inst.exe` | 53,847 | 15,518 | 0.78 | cfg_volume |
+
+The first large-benign run produced three false positives (`sppsvc.exe`,
+`vulkaninfo.exe`, `vulkaninfo-1-999-0-0-0.exe`). Their branch density is
+0.166-0.174, below the final 0.22 threshold. The threshold was raised and the
+full corpus was rerun; the table above is the rerun.
+
+`notepad.exe` scores 0.25 from the existing API environment-probe family. It is
+below the 0.5 flag threshold in this benchmark; the API finding is not hidden.
+
+## Reproduce
+
+```powershell
+.\tools\cfg_corpus.ps1 `
+  -Root C:\ProgramData\WenleAV\sandbox\cfg-corpus `
+  -Worker C:\WenleAV\wenle-mwemu.exe `
+  -Seconds 30
+```
+
+Unit tests:
+
+```powershell
+cargo test -p av-mwemu-worker
+```
+
+Four tests cover the volume rule, the large-benign density boundary, a short
+clean run, and an unavailable trace.
+
+## Limitations
+
+- One malicious family is not enough to estimate FNR. A second family, packers,
+  and API-obfuscated mutants are still required.
+- The malware is 61 MiB; many runs hit the worker timeout. The detector is
+  explicitly allowed to decide from a partial trace, which is why the
+  instruction and branch counts are lower than a full run.
+- The snapshot explorer is bounded and does not merge state or roll back
+  external side effects.
+- No number here is a production FPR/FNR claim; this is a regression baseline.

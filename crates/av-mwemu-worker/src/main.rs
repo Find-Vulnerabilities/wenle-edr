@@ -24,7 +24,6 @@ const EVENT_LIMIT: usize = 200_000;
 #[derive(Clone, Debug)]
 struct Engine {
     binary: PathBuf,
-    winver: String,
     seconds: u64,
     username: Option<String>,
     hostname: Option<String>,
@@ -32,6 +31,7 @@ struct Engine {
     endpoint: bool,
     registry: Option<PathBuf>,
     maps: Option<PathBuf>,
+    explore: bool,
 }
 
 impl Engine {
@@ -50,6 +50,7 @@ fn main() {
     let mut seconds = None;
     let mut queue = false;
     let mut once = false;
+    let mut explore = false;
     let mut args = std::env::args().skip(1);
     while let Some(arg) = args.next() {
         match arg.as_str() {
@@ -58,9 +59,10 @@ fn main() {
             "--seconds" => seconds = args.next().and_then(|value| value.parse().ok()),
             "--queue" => queue = true,
             "--once" => once = true,
+            "--explore" => explore = true,
             "--help" | "-h" => {
-                println!("wenle-mwemu --sample FILE --out DIR [--seconds N]");
-                println!("wenle-mwemu --queue [--seconds N]");
+                println!("wenle-mwemu --sample FILE --out DIR [--seconds N] [--explore]");
+                println!("wenle-mwemu --queue [--seconds N] [--explore]");
                 return;
             }
             other => {
@@ -69,7 +71,10 @@ fn main() {
             }
         }
     }
-    let engine = load_engine();
+    let mut engine = load_engine();
+    if explore {
+        engine.explore = true;
+    }
     if queue || once {
         run_queue(&engine, seconds, once);
         return;
@@ -96,10 +101,37 @@ fn sandbox_root() -> PathBuf {
     PathBuf::from(r"C:\ProgramData\WenleAV\sandbox")
 }
 
+/// The maps root contains `winver\<build>\<arch>\ntdll.dll`, not the DLLs
+/// directly; passing the root to `-M` makes the loader fail on ntdll.
+fn resolve_maps_dir(root: PathBuf) -> Option<PathBuf> {
+    if root.join("ntdll.dll").is_file() {
+        return Some(root);
+    }
+    let winver = root.join("winver");
+    if winver.is_dir() {
+        let mut builds: Vec<PathBuf> = std::fs::read_dir(&winver)
+            .ok()?
+            .filter_map(Result::ok)
+            .map(|entry| entry.path())
+            .filter(|path| path.is_dir())
+            .collect();
+        builds.sort_by(|a, b| b.file_name().cmp(&a.file_name()));
+        for build in builds {
+            for arch in ["x86_64", "x86", "aarch64"] {
+                let candidate = build.join(arch);
+                if candidate.join("ntdll.dll").is_file() {
+                    return Some(candidate);
+                }
+            }
+        }
+    }
+    let arch = root.join("x86_64");
+    arch.join("ntdll.dll").is_file().then_some(arch)
+}
+
 fn load_engine() -> Engine {
     let root = sandbox_root();
     let mut binary = root.join(r"mwemu\bin\mwemu.exe");
-    let mut winver = "win11".to_string();
     let mut seconds = 30u64;
     let mut username = Some("wenle".to_string());
     let mut hostname = Some("DESKTOP-7F3A9C2".to_string());
@@ -112,9 +144,6 @@ fn load_engine() -> Engine {
             if let Some(section) = value.get("mwemu") {
                 if let Some(path) = section.get("binary").and_then(|value| value.as_str()) {
                     binary = PathBuf::from(path);
-                }
-                if let Some(value) = section.get("winver").and_then(|value| value.as_str()) {
-                    winver = value.to_string();
                 }
                 if let Some(value) = section.get("seconds").and_then(|value| value.as_u64()) {
                     seconds = value;
@@ -134,15 +163,18 @@ fn load_engine() -> Engine {
         maps = Some(PathBuf::from(path));
     }
     let dir = binary.parent().unwrap_or(Path::new(".")).to_path_buf();
-    let maps = maps.or_else(|| {
-        let candidate = dir.join("maps");
-        candidate.is_dir().then_some(candidate)
-    });
+    let maps = maps
+        .or_else(|| {
+            let candidate = dir.join("maps");
+            candidate.is_dir().then_some(candidate)
+        })
+        .and_then(resolve_maps_dir);
     let registry = registry.or_else(|| {
         let candidate = dir.join("registry.txt");
         candidate.is_file().then_some(candidate)
     });
-    Engine { binary, winver, seconds, username, hostname, domain, endpoint, registry, maps }
+    let explore = std::env::var_os("WENLE_MWEMU_EXPLORE").is_some();
+    Engine { binary, seconds, username, hostname, domain, endpoint, registry, maps, explore }
 }
 
 fn run_queue(engine: &Engine, seconds: Option<u64>, once: bool) {
@@ -224,36 +256,55 @@ fn run_one(
     let sha = hex::encode(Sha256::digest(&raw));
     let machine = machine_of(&raw).ok_or_else(|| "not a PE image".to_owned())?;
     visited.insert(sha.clone());
-    let trace_path = out.join("trace.txt");
+    let trace_path = out.join("trace.csv");
+    let log_path = out.join("trace.txt");
+    let branch_path = out.join("branches.csv");
     let events_path = out.join("events.jsonl");
     let mut command = Command::new(&engine.binary);
     if machine == 0x8664 {
         command.arg("-6");
     }
-    command
-        .arg("-f").arg(sample)
-        .arg("--winver").arg(&engine.winver)
-        .arg("--api-mode").arg("simulate-success")
-        .arg("-v")
-        .arg("-L").arg(&trace_path)
-        .arg("--events-json").arg(&events_path);
+    command.arg("-f").arg(sample);
+    if !engine.explore {
+        command
+            .arg("--api-mode").arg("simulate-success")
+            .arg("-v");
+    }
+    if !engine.explore {
+        command
+            .arg("-T").arg(&trace_path)
+            .arg("-L").arg(&log_path);
+    }
+    if engine.explore {
+        command
+            .arg("--explore")
+            .arg("--explore_edges").arg(&branch_path);
+    } else {
+        command
+            .arg("--branch_trace").arg(&branch_path)
+            .arg("--events-json").arg(&events_path);
+    }
     if let Some(maps) = &engine.maps {
         command.arg("-M").arg(maps);
     }
-    if let Some(username) = &engine.username {
-        command.arg("--username").arg(username);
+    if !engine.explore {
+        if let Some(username) = &engine.username {
+            command.arg("--username").arg(username);
+        }
+        if let Some(hostname) = &engine.hostname {
+            command.arg("--hostname").arg(hostname);
+        }
+        if let Some(domain) = &engine.domain {
+            command.arg("--domain").arg(domain);
+        }
     }
-    if let Some(hostname) = &engine.hostname {
-        command.arg("--hostname").arg(hostname);
-    }
-    if let Some(domain) = &engine.domain {
-        command.arg("--domain").arg(domain);
-    }
-    if engine.endpoint {
-        command.arg("--endpoint");
-    }
-    if let Some(registry) = &engine.registry {
-        command.arg("--registry").arg(registry);
+    if !engine.explore {
+        if engine.endpoint {
+            command.arg("--endpoint");
+        }
+        if let Some(registry) = &engine.registry {
+            command.arg("--registry").arg(registry);
+        }
     }
     let stdout = std::fs::File::create(out.join("mwemu.out")).map_err(|error| error.to_string())?;
     let stderr = std::fs::File::create(out.join("mwemu.err")).map_err(|error| error.to_string())?;
@@ -279,7 +330,23 @@ fn run_one(
         }
     }
     let elapsed = started.elapsed().as_secs_f64();
-    let parsed = parse_trace(&trace_path);
+    let parsed = parse_trace(&log_path);
+    let mut cfg = parse_cfg(&trace_path);
+    if let Some(object) = cfg.as_object_mut() {
+        object.insert("branch_edges".to_string(), parse_branches(&branch_path));
+        for stream in ["mwemu.out", "mwemu.err"] {
+            if let Value::Object(explore) = parse_explore(&out.join(stream)) {
+                if explore.is_empty() {
+                    continue;
+                }
+                for (key, value) in explore {
+                    object.insert(key, value);
+                }
+                break;
+            }
+        }
+    }
+    let cfg_verdict = cfg_detection(&cfg);
     let mut events = parsed.events;
     let mut apis = parsed.apis;
     let mut unsupported = parsed.unsupported;
@@ -369,12 +436,17 @@ fn run_one(
             "unsupported": unsupported,
             "markers": markers,
             "children": children,
+            "cfg": cfg,
         },
     });
     std::fs::write(out.join("report.json"), serde_json::to_string_pretty(&report).map_err(|error| error.to_string())?)
         .map_err(|error| error.to_string())?;
     let events = report["runs"][0]["events"].as_array().cloned().unwrap_or_default();
-    let (score, findings, decisive) = analyse(&events);
+    let (mut score, mut findings, decisive) = analyse(&events);
+    if let Some((cfg_score, cfg_finding)) = cfg_verdict {
+        score = score.max(cfg_score);
+        findings.push(cfg_finding);
+    }
     let summary = json!({
         "sample": std::fs::canonicalize(sample).unwrap_or_else(|_| sample.to_path_buf()).display().to_string(),
         "sha256": sha,
@@ -386,6 +458,7 @@ fn run_one(
         "clock": {"virtual_ms": (elapsed * 1000.0) as u64, "skipped_sleeps": 0, "skipped_ms_total": 0},
         "report": out.join("report.json").display().to_string(),
         "mwemu": report["mwemu"],
+        "cfg": report["mwemu"]["cfg"],
     });
     std::fs::write(out.join("summary.json"), serde_json::to_string_pretty(&summary).map_err(|error| error.to_string())?)
         .map_err(|error| error.to_string())?;
@@ -408,6 +481,235 @@ struct Parsed {
     apis: BTreeMap<String, usize>,
     unsupported: BTreeMap<String, usize>,
     markers: Vec<String>,
+}
+
+/// Metrics over the *executed* instruction trace.
+///
+/// This is deliberately named `executed_cfg`: it says what the sample did,
+/// not every path it could take. Branch forking would need emulator snapshots,
+/// which this engine does not expose.
+/// API-independent control-flow rules.
+///
+/// These deliberately use only shapes in `trace.csv`: instruction volume,
+/// conditional-branch density and the number of executed branches. They do not
+/// look at API names, so a sample that invokes uncommon APIs can still trip
+/// them. The thresholds are calibrated on the local corpus and are not a
+/// claim of general precision.
+fn cfg_detection(cfg: &Value) -> Option<(f64, Value)> {
+    if !cfg.get("available").and_then(Value::as_bool).unwrap_or(false) {
+        return None;
+    }
+    let number = |key: &str| cfg.get(key).and_then(Value::as_u64).unwrap_or(0);
+    let instructions = number("instructions");
+    let branches = number("conditional_branches");
+    let density = if instructions == 0 {
+        0.0
+    } else {
+        branches as f64 / instructions as f64
+    };
+    let (score, family, description) =
+        if instructions >= 20_000 && branches >= 5_000 && density >= 0.22 {
+            (
+                0.78,
+                "cfg_volume",
+                format!(
+                    "control-flow volume: {instructions} instructions, {branches} conditional branches, density {density:.2}"
+                ),
+            )
+        } else if instructions >= 5_000 && density >= 0.22 {
+        (
+            0.62,
+            "cfg_branch_density",
+            format!(
+                "high conditional-branch density: {branches}/{instructions} ({density:.2})"
+            ),
+        )
+    } else {
+        return None;
+    };
+    Some((
+        score,
+        json!({
+            "family": family,
+            "severity": score,
+            "calls": branches,
+            "examples": [family],
+            "description": description,
+            "source": "cfg",
+        }),
+    ))
+}
+
+#[cfg(test)]
+mod cfg_tests {
+    use super::*;
+
+    #[test]
+    fn flags_high_volume_high_density_control_flow() {
+        let cfg = json!({
+            "available": true,
+            "instructions": 53_847,
+            "conditional_branches": 15_518,
+            "back_edges": 8_213,
+        });
+        let (score, finding) = cfg_detection(&cfg).expect("the fake installer is flagged");
+        assert!((score - 0.78).abs() < f64::EPSILON);
+        assert_eq!(finding["family"], "cfg_volume");
+    }
+
+    #[test]
+    fn does_not_flag_large_benign_control_flow() {
+        // sppsvc.exe: large, but density is 0.166, below the volume rule.
+        let cfg = json!({
+            "available": true,
+            "instructions": 85_969,
+            "conditional_branches": 14_321,
+            "back_edges": 8_000,
+        });
+        assert!(cfg_detection(&cfg).is_none());
+    }
+
+    #[test]
+    fn does_not_flag_a_short_clean_run() {
+        let cfg = json!({
+            "available": true,
+            "instructions": 438,
+            "conditional_branches": 42,
+        });
+        assert!(cfg_detection(&cfg).is_none());
+    }
+
+    #[test]
+    fn unavailable_cfg_never_convicts() {
+        let cfg = json!({"available": false});
+        assert!(cfg_detection(&cfg).is_none());
+    }
+}
+
+fn parse_explore(path: &Path) -> Value {
+    let Ok(text) = std::fs::read_to_string(path) else {
+        return json!({});
+    };
+    let marker = Regex::new(
+        r"explore:\s*(\d+)\s*path\(s\),\s*(\d+)\s*edge\(s\),\s*(\d+)\s*queued",
+    )
+    .expect("static explore regex");
+    let Some(caps) = marker.captures(&text) else {
+        return json!({});
+    };
+    let number = |index: usize| {
+        caps.get(index)
+            .and_then(|value| value.as_str().parse::<u64>().ok())
+            .unwrap_or(0)
+    };
+    json!({
+        "explored_paths": number(1),
+        "explored_edges": number(2),
+        "queued_paths": number(3),
+    })
+}
+
+fn parse_branches(path: &Path) -> Value {
+    let Ok(file) = std::fs::File::open(path) else {
+        return json!([]);
+    };
+    let mut edges = Vec::new();
+    for line in BufReader::new(file).lines().map_while(Result::ok).skip(1) {
+        let fields: Vec<&str> = line.trim().split(',').collect();
+        if fields.len() < 4 {
+            continue;
+        }
+        let Ok(address) = u64::from_str_radix(fields[0], 16) else { continue };
+        let Ok(target) = u64::from_str_radix(fields[1], 16) else { continue };
+        let Ok(fallthrough) = u64::from_str_radix(fields[2], 16) else { continue };
+        let Ok(size) = fields[3].parse::<usize>() else { continue };
+        edges.push(json!({
+            "address": address,
+            "target": target,
+            "fallthrough": fallthrough,
+            "size": size,
+            "rip": fields.get(4).and_then(|value| u64::from_str_radix(value, 16).ok()),
+        }));
+    }
+    Value::Array(edges)
+}
+
+fn parse_cfg(path: &Path) -> Value {
+    let Ok(file) = std::fs::File::open(path) else {
+        return json!({"available": false, "reason": "no trace.csv"});
+    };
+    let row = Regex::new(
+        r#"^"([^"]*)","([^"]*)","([^"]*)","([^"]*)","([^"]*)","([^"]*)","([^"]*)"$"#,
+    )
+    .expect("static csv regex");
+    let mut instructions: Vec<(u64, u64, String)> = Vec::new();
+    for line in BufReader::new(file).lines().map_while(Result::ok) {
+        let Some(caps) = row.captures(line.trim()) else { continue };
+        let address = u64::from_str_radix(caps.get(2).map(|m| m.as_str()).unwrap_or(""), 16);
+        let Ok(address) = address else { continue };
+        let size = caps
+            .get(3)
+            .map(|m| m.as_str().split_whitespace().count() as u64)
+            .unwrap_or(0);
+        let disassembly = caps
+            .get(4)
+            .map(|m| m.as_str().trim().to_ascii_lowercase())
+            .unwrap_or_default();
+        instructions.push((address, size, disassembly));
+    }
+    let mut unique = BTreeSet::new();
+    let mut transfers = 0u64;
+    let mut conditional = 0u64;
+    let mut unconditional = 0u64;
+    let mut calls = 0u64;
+    let mut returns = 0u64;
+    let mut indirect = 0u64;
+    let mut back_edges = 0u64;
+    let mut executed_bytes = 0u64;
+    for (index, (address, size, disassembly)) in instructions.iter().enumerate() {
+        unique.insert(*address);
+        executed_bytes += *size;
+        if disassembly.starts_with("call") {
+            calls += 1;
+            if disassembly.contains('[') {
+                indirect += 1;
+            }
+        } else if disassembly.starts_with("ret") {
+            returns += 1;
+        } else if disassembly.starts_with('j') {
+            if disassembly.starts_with("jmp") {
+                unconditional += 1;
+            } else {
+                conditional += 1;
+            }
+            if disassembly.contains('[') {
+                indirect += 1;
+            }
+        }
+        if let Some((next, _, _)) = instructions.get(index + 1) {
+            if *next != address.saturating_add(*size) {
+                transfers += 1;
+                if *next <= *address {
+                    back_edges += 1;
+                }
+            }
+        }
+    }
+    json!({
+        "available": true,
+        "kind": "executed",
+        "instructions": instructions.len(),
+        "unique_addresses": unique.len(),
+        "executed_bytes": executed_bytes,
+        "control_transfers": transfers,
+        "conditional_branches": conditional,
+        "unconditional_jumps": unconditional,
+        "calls": calls,
+        "returns": returns,
+        "indirect_control": indirect,
+        "back_edges": back_edges,
+        "basic_blocks_estimate": transfers.saturating_add(1),
+    })
 }
 
 fn parse_trace(path: &Path) -> Parsed {
