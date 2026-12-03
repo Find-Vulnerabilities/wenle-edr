@@ -99,5 +99,117 @@
       { "field": "density", "op": ">=", "value": 0.22 },
       { "field": "returns", "op": "<=", "value": 3 }
     ]
+  },
+  {
+    "id": "pe/wx-entropy",
+    "version": 1,
+    "status": "test",
+    "severity": "high",
+    "score": 0.70,
+    "family": "pe_wx_entropy",
+    "telemetry": "pe",
+    "description": "Executable and writable section combined with high section entropy.",
+    "falsepositives": [
+      "Packed commercial installers",
+      "Self-modifying runtime engines"
+    ],
+    "match": [
+      { "field": "max_entropy", "op": ">=", "value": 7.2 },
+      { "field": "wx_sections", "op": ">=", "value": 1 },
+      { "field": "file_size", "op": ">=", "value": 10000 }
+    ]
+  },
+  {
+    "id": "pe/entropy-low-imports",
+    "version": 1,
+    "status": "test",
+    "severity": "medium",
+    "score": 0.62,
+    "family": "pe_entropy_low_imports",
+    "telemetry": "pe",
+    "description": "High section entropy with very few import descriptors, typical of a packed loader.",
+    "falsepositives": [
+      "Small packed utilities",
+      "Delay-loaded installers"
+    ],
+    "match": [
+      { "field": "max_entropy", "op": ">=", "value": 7.2 },
+      { "field": "imports", "op": "<=", "value": 10 },
+      { "field": "file_size", "op": ">=", "value": 10000 }
+    ]
+  },
+  {
+    "id": "pe/wx-section",
+    "version": 1,
+    "status": "test",
+    "severity": "medium",
+    "score": 0.58,
+    "family": "pe_wx_section",
+    "telemetry": "pe",
+    "description": "Executable and writable section in a non-trivial PE.",
+    "falsepositives": [
+      "JIT runtimes",
+      "Packed installers"
+    ],
+    "match": [
+      { "field": "wx_sections", "op": ">=", "value": 1 },
+      { "field": "file_size", "op": ">=", "value": 10000 }
+    ]
+  },
+  {
+    "id": "pe/high-entropy",
+    "version": 1,
+    "status": "test",
+    "severity": "medium",
+    "score": 0.60,
+    "family": "pe_high_entropy",
+    "telemetry": "pe",
+    "description": "Very high section entropy in a non-trivial PE, with too few imports for a normal application.",
+    "falsepositives": [
+      "Packed commercial installers",
+      "Protected game/runtime binaries"
+    ],
+    "match": [
+      { "field": "max_entropy", "op": ">=", "value": 7.5 },
+      { "field": "imports", "op": "<=", "value": 20 },
+      { "field": "file_size", "op": ">=", "value": 50000 }
+    ]
+  },
+  {
+    "id": "pe/import-starvation",
+    "version": 1,
+    "status": "test",
+    "severity": "medium",
+    "score": 0.55,
+    "family": "pe_import_starvation",
+    "telemetry": "pe",
+    "description": "Large PE resolving very few imports, consistent with a packed loader or launcher.",
+    "falsepositives": [
+      "Resource-only DLLs",
+      "Small native launchers"
+    ],
+    "match": [
+      { "field": "imports", "op": "<=", "value": 5 },
+      { "field": "file_size", "op": ">=", "value": 50000 }
+    ]
+  },
+  {
+    "id": "pe/tiny-import-starvation",
+    "version": 1,
+    "status": "test",
+    "severity": "low",
+    "score": 0.52,
+    "family": "pe_tiny_import_starvation",
+    "telemetry": "pe",
+    "description": "Small PE with almost no imports, consistent with a downloader/launcher stub.",
+    "falsepositives": [
+      "Tiny native utilities",
+      "Resource stubs"
+    ],
+    "match": [
+      { "field": "imports", "op": "<=", "value": 5 },
+      { "field": "file_size", "op": ">=", "value": 10000 },
+      { "field": "file_size", "op": "<", "value": 50000 }
+    ]
   }
 ]

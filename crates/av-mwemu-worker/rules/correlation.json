@@ -30,5 +30,21 @@
       "cfg/volume",
       "cfg/call-starvation"
     ]
+  },
+  {
+    "id": "corr/pe-wx-entropy",
+    "version": 1,
+    "status": "test",
+    "severity": "high",
+    "score": 0.82,
+    "family": "corr_pe_wx_entropy",
+    "description": "High-entropy executable/writable section plus an import-starved PE: packed loader behavior with two independent static signals.",
+    "falsepositives": [
+      "Packed commercial installers"
+    ],
+    "requires_all": [
+      "pe/wx-entropy",
+      "pe/entropy-low-imports"
+    ]
   }
 ]

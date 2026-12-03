@@ -343,6 +343,19 @@ fn run_one(
     let elapsed = started.elapsed().as_secs_f64();
     let parsed = parse_trace(&log_path);
     let mut cfg = parse_cfg(&trace_path);
+    if cfg.get("instructions").and_then(Value::as_u64).unwrap_or(0) < 1_000 {
+        if let Some(static_facts) = static_pe_facts(&raw) {
+            if let Some(object) = cfg.as_object_mut() {
+                if let Value::Object(facts) = static_facts {
+                    for (key, value) in facts {
+                        object.insert(key, value);
+                    }
+                }
+                object.insert("available".to_string(), Value::Bool(true));
+                object.insert("kind".to_string(), Value::String("hybrid-static".to_string()));
+            }
+        }
+    }
     if let Some(object) = cfg.as_object_mut() {
         object.insert("branch_edges".to_string(), parse_branches(&branch_path));
         for stream in ["mwemu.out", "mwemu.err"] {
@@ -555,6 +568,12 @@ struct CfgFacts {
     unique: f64,
     density: f64,
     unique_density: f64,
+    max_entropy: f64,
+    wx_sections: f64,
+    imports: f64,
+    file_size: f64,
+    overlay_ratio: f64,
+    certificate_size: f64,
 }
 
 impl CfgFacts {
@@ -567,6 +586,12 @@ impl CfgFacts {
             "unique_addresses" => Some(self.unique),
             "density" => Some(self.density),
             "unique_density" => Some(self.unique_density),
+            "max_entropy" => Some(self.max_entropy),
+            "wx_sections" => Some(self.wx_sections),
+            "imports" => Some(self.imports),
+            "file_size" => Some(self.file_size),
+            "overlay_ratio" => Some(self.overlay_ratio),
+            "certificate_size" => Some(self.certificate_size),
             _ => None,
         }
     }
@@ -625,6 +650,7 @@ fn cfg_facts(cfg: &Value) -> Option<CfgFacts> {
     } else {
         unique / instructions
     };
+    let decimal = |key: &str| cfg.get(key).and_then(Value::as_f64).unwrap_or(0.0);
     Some(CfgFacts {
         instructions,
         branches,
@@ -633,6 +659,12 @@ fn cfg_facts(cfg: &Value) -> Option<CfgFacts> {
         unique,
         density,
         unique_density,
+        max_entropy: decimal("max_entropy"),
+        wx_sections: number("wx_sections"),
+        imports: number("imports"),
+        file_size: number("file_size"),
+        overlay_ratio: decimal("overlay_ratio"),
+        certificate_size: number("certificate_size"),
     })
 }
 
@@ -648,6 +680,116 @@ fn clause_matches(clause: &CfgClause, facts: CfgFacts) -> bool {
         "==" => (value - clause.value).abs() < f64::EPSILON,
         _ => false,
     }
+}
+
+/// Static facts used when the emulator never gets past the loader. This is a
+/// hybrid fallback, not an API-name signature: section entropy, W+X sections,
+/// import-descriptor count and overlay size.
+fn static_pe_facts(raw: &[u8]) -> Option<Value> {
+    if raw.len() < 0x40 || &raw[0..2] != b"MZ" {
+        return None;
+    }
+    let pe = u32::from_le_bytes(raw.get(0x3c..0x40)?.try_into().ok()?) as usize;
+    if raw.get(pe..pe + 4)? != b"PE\0\0" {
+        return None;
+    }
+    let coff = pe + 4;
+    let sections = u16::from_le_bytes(raw.get(coff + 2..coff + 4)?.try_into().ok()?) as usize;
+    let optional_size =
+        u16::from_le_bytes(raw.get(coff + 16..coff + 18)?.try_into().ok()?) as usize;
+    let optional = coff + 20;
+    let section_table = optional + optional_size;
+    let mut section_info = Vec::new();
+    let mut max_entropy = 0.0f64;
+    let mut wx_sections = 0u64;
+    let mut last_raw_end = 0usize;
+    for index in 0..sections {
+        let offset = section_table + index * 40;
+        let Some(section) = raw.get(offset..offset + 40) else {
+            break;
+        };
+        let virtual_address = u32::from_le_bytes(section[12..16].try_into().ok()?) as u32;
+        let raw_size = u32::from_le_bytes(section[16..20].try_into().ok()?) as usize;
+        let raw_pointer = u32::from_le_bytes(section[20..24].try_into().ok()?) as usize;
+        let characteristics = u32::from_le_bytes(section[36..40].try_into().ok()?);
+        if raw_size > 0 {
+            if let Some(data) = raw.get(raw_pointer..raw_pointer.saturating_add(raw_size)) {
+                max_entropy = max_entropy.max(shannon_entropy(data));
+            }
+        }
+        if characteristics & 0x2000_0000 != 0 && characteristics & 0x8000_0000 != 0 {
+            wx_sections += 1;
+        }
+        last_raw_end = last_raw_end.max(raw_pointer.saturating_add(raw_size));
+        section_info.push((virtual_address, raw_size as u32, raw_pointer as u32));
+    }
+    let magic = u16::from_le_bytes(raw.get(optional..optional + 2)?.try_into().ok()?);
+    let directories = if magic == 0x20b { optional + 112 } else { optional + 96 };
+    let certificate_size =
+        u32::from_le_bytes(raw.get(directories + 36..directories + 40)?.try_into().ok()?);
+    let import_rva = u32::from_le_bytes(raw.get(directories + 8..directories + 12)?.try_into().ok()?);
+    let mut imports = 0u64;
+    if import_rva != 0 {
+        let mut offset = rva_to_file_offset(&section_info, import_rva);
+        while let Some(descriptor) = offset {
+            let Some(entry) = raw.get(descriptor..descriptor + 20) else {
+                break;
+            };
+            if entry.iter().all(|byte| *byte == 0) || imports >= 256 {
+                break;
+            }
+            imports += 1;
+            offset = Some(descriptor + 20);
+        }
+    }
+    let file_size = raw.len();
+    let overlay_ratio = if file_size == 0 {
+        0.0
+    } else {
+        ((file_size.saturating_sub(last_raw_end)) as f64 / file_size as f64).clamp(0.0, 1.0)
+    };
+    Some(json!({
+        "file_size": file_size,
+        "max_entropy": (max_entropy * 100.0).round() / 100.0,
+        "wx_sections": wx_sections,
+        "imports": imports,
+        "overlay_ratio": (overlay_ratio * 1000.0).round() / 1000.0,
+        "certificate_size": certificate_size,
+    }))
+}
+
+fn shannon_entropy(data: &[u8]) -> f64 {
+    if data.is_empty() {
+        return 0.0;
+    }
+    let mut counts = [0usize; 256];
+    for byte in data {
+        counts[*byte as usize] += 1;
+    }
+    let len = data.len() as f64;
+    counts
+        .iter()
+        .filter(|count| **count > 0)
+        .map(|count| {
+            let probability = *count as f64 / len;
+            -probability * probability.log2()
+        })
+        .sum()
+}
+
+fn rva_to_file_offset(
+    sections: &[(u32, u32, u32)],
+    rva: u32,
+) -> Option<usize> {
+    sections.iter().find_map(|(virtual_address, raw_size, raw_pointer)| {
+        let start = *virtual_address;
+        let end = start.saturating_add(*raw_size);
+        if rva >= start && rva < end {
+            Some(*raw_pointer as usize + (rva - start) as usize)
+        } else {
+            None
+        }
+    })
 }
 
 #[derive(Default)]
@@ -672,6 +814,13 @@ fn cfg_detection(cfg: &Value, sample_name: &str) -> CfgOutcome {
             .any(|name| name.eq_ignore_ascii_case(sample_name))
         {
             suppressed.push(rule.id.clone());
+            continue;
+        }
+        // Signed Microsoft binaries (aitstatic, MRT) have high entropy but an
+        // Authenticode table. Do not let the packer fallback convict them;
+        // signed malware can evade this fallback, which is why it is only a
+        // fallback and not the primary detector.
+        if rule.telemetry == "pe" && facts.certificate_size > 0.0 {
             continue;
         }
         if rule
@@ -762,7 +911,7 @@ mod cfg_tests {
         let outcome = cfg_detection(&cfg, "winmaster_inst.exe");
         let (score, findings) = (outcome.score, outcome.findings);
         assert!((score - 0.86).abs() < f64::EPSILON);
-        assert!(findings.len() > cfg_rules().len());
+        assert!(findings.len() >= 7);
         assert!(findings.iter().any(|finding| finding["family"]
             == "corr_cfg_volume_address_starvation"));
         for family in [
@@ -847,6 +996,12 @@ mod cfg_tests {
             "unique_addresses",
             "density",
             "unique_density",
+            "max_entropy",
+            "wx_sections",
+            "imports",
+            "file_size",
+            "overlay_ratio",
+            "certificate_size",
         ];
         let ops = [">=", ">", "<=", "<", "=="];
         let statuses = ["experimental", "test", "stable", "deprecated"];
@@ -854,7 +1009,11 @@ mod cfg_tests {
             assert!(ids.insert(rule.id.as_str()), "duplicate rule id: {}", rule.id);
             assert!(!rule.description.is_empty(), "{}: description", rule.id);
             assert!(statuses.contains(&rule.status.as_str()), "{}: status", rule.id);
-            assert_eq!(rule.telemetry, "cfg", "{}: telemetry", rule.id);
+            assert!(
+                rule.telemetry == "cfg" || rule.telemetry == "pe",
+                "{}: telemetry",
+                rule.id
+            );
             assert!(rule.version > 0, "{}: version", rule.id);
             assert!((0.0..=1.0).contains(&rule.score), "{}: score", rule.id);
             assert!(!rule.falsepositives.is_empty(), "{}: falsepositives", rule.id);
@@ -864,7 +1023,7 @@ mod cfg_tests {
                 assert!(ops.contains(&clause.op.as_str()), "{}: op {}", rule.id, clause.op);
             }
         }
-        assert_eq!(cfg_rules().len(), 5);
+        assert_eq!(cfg_rules().len(), 11);
     }
 
     #[test]
@@ -884,7 +1043,51 @@ mod cfg_tests {
                 );
             }
         }
-        assert_eq!(correlation_rules().len(), 2);
+        assert_eq!(correlation_rules().len(), 3);
+    }
+
+    #[test]
+    fn static_fallback_flags_a_loader_stopped_pe() {
+        let cfg = json!({
+            "available": true,
+            "kind": "hybrid-static",
+            "instructions": 14,
+            "conditional_branches": 0,
+            "max_entropy": 7.8,
+            "wx_sections": 1,
+            "imports": 2,
+            "file_size": 76288,
+            "overlay_ratio": 0.1,
+        });
+        let outcome = cfg_detection(&cfg, "BlackEnergy.exe");
+        for family in [
+            "pe_wx_entropy",
+            "pe_entropy_low_imports",
+            "pe_wx_section",
+            "corr_pe_wx_entropy",
+        ] {
+            assert!(
+                outcome.findings.iter().any(|finding| finding["family"] == family),
+                "missing {family}"
+            );
+        }
+
+        let signed = json!({
+            "available": true,
+            "instructions": 14,
+            "max_entropy": 7.8,
+            "wx_sections": 1,
+            "imports": 2,
+            "file_size": 76288,
+            "certificate_size": 4096,
+        });
+        assert!(
+            cfg_detection(&signed, "signed-benign.exe")
+                .findings
+                .iter()
+                .all(|finding| finding["telemetry"] != "pe"),
+            "signed binaries must not be convicted by the static fallback"
+        );
     }
 
     #[test]

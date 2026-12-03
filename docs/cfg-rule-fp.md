@@ -11,6 +11,8 @@ measured benign sample hit it and the rule was changed or scoped.
 | `cfg/volume` | 1 | `sppsvc.exe` | 0.78 | 85,969 instructions / 14,321 branches; volume alone matched | density guard `>= 0.22`; sppsvc density is 0.166 |
 | `cfg/volume` | 1 | `vulkaninfo.exe` | 0.78 | 69,966 instructions / 12,185 branches; volume alone matched | same density guard |
 | `cfg/volume` | 1 | `vulkaninfo-1-999-0-0-0.exe` | 0.78 | same binary, different name | same density guard |
+| `pe/high-entropy` | 1 | `aitstatic.exe` | 0.62 | Microsoft-signed, entropy 7.74 | signed PE (`certificate_size > 0`) excluded from static rules |
+| `pe/high-entropy` | 1 | `MRT.exe` | 0.60 | Microsoft-signed, entropy 7.54 | same signed-PE exclusion |
 
 After the guard, the 15-sample benign corpus is 0/15 flagged. The
 `vulkaninfo.exe` name is also present in the `cfg/address-starvation`
@@ -25,8 +27,15 @@ cfg/branch-density     test
 cfg/call-starvation    test
 cfg/address-starvation test
 cfg/return-starvation  test
+pe/wx-entropy          test
+pe/entropy-low-imports test
+pe/wx-section          test
+pe/high-entropy        test
+pe/import-starvation   test
+pe/tiny-import-starvation test
 corr/cfg-volume-address-starvation test
 corr/cfg-volume-call-star          test
+corr/pe-wx-entropy                 test
 ```
 
 `stable` is deliberately not claimed. The corpus has 15 benign files but only
