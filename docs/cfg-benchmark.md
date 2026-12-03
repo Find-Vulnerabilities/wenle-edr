@@ -78,8 +78,9 @@ scoped suppression, not a SHA-256 blocklist.
 ## Multi-family coverage
 
 The family corpus was expanded from one fake installer to theZoo research
-samples. Only PE files were scanned; nothing was executed. Sixteen additional
-Windows families were covered:
+samples. Only PE files were scanned; nothing was executed. Sixty additional
+Windows families were covered; the table shows the representative original
+set plus the two signed boundary samples.
 
 | Family | Score | Main static evidence |
 |---|---:|---|
@@ -109,10 +110,8 @@ The additional 42 theZoo families include Artemis, Equation Group tooling,
 KRBanker, Nivdort, Poweliks, Proteus, Hive, Jigsaw, Mamba, Petrwrap, Radamant,
 Satana, Thanos, Vipasana, XData, YggGuru, Rustock, Bladabindi, Kovter,
 Loadmoney, NSIS, Ransom.Hells, Shylock, Sinowal, Stabuniq, Waski.Upatre,
-W32.Duni, Elkern, Hybris, Klez, MyDoom, Nimda and Swen. The two signed misses
-(Petrwrap, NSIS) are covered by the signed-high-entropy rule; the two benign
-false positives they introduced (vulkaninfo) were removed by requiring the
-signed-import rule to apply only when the trace has <=3,000 instructions.
+W32.Duni, Elkern, Hybris, Klez, MyDoom, Nimda and Swen. After the rule
+consolidation the complete set is 66/66 flagged, including these 42.
 
 The two signed samples are the useful boundary. PlugX is signed with 2
 imports; Destover is Sony-signed with 4. The signed-import rule was widened
@@ -153,7 +152,7 @@ hash or exact file length.
 
 ## Detection-as-code
 
-The 18 atomic rules are not hardcoded in Rust. They live in
+The 14 atomic rules are not hardcoded in Rust. They live in
 `crates/av-mwemu-worker/rules/cfg.json` and are embedded into the worker at
 build time. Each rule carries:
 
@@ -168,10 +167,10 @@ The evaluator only understands known numeric fields (`instructions`,
 operators never match, and a schema test rejects duplicate ids, missing
 `falsepositives`, unknown telemetry, empty match lists and invalid scores.
 
-The 18 atomic rules and three correlation rules are now `status: test`.
+The 14 atomic rules and three correlation rules are now `status: test`.
 `experimental -> test` required the per-rule negative fixture, the 15-benign
 FPR run and `docs/cfg-rule-fp.md`; this is recorded rather than implied.
-Promotion to `stable` is deliberately withheld: 17 families and five overlay
+Promotion to `stable` is deliberately withheld: 61 families and five overlay
 mutations are still a corpus, not a production observation window.
 
 The snapshot explorer (`--explore`) is separate. It is bounded by
@@ -257,18 +256,22 @@ Unit tests:
 cargo test -p av-mwemu-worker
 ```
 
-Nine tests cover the five CFG rule families, the large-benign density boundary,
+Ten tests cover the five CFG rule families, the large-benign density boundary,
 a short clean run, an unavailable trace, schema/metadata validation, unknown
 fields/operators, correlation metadata, per-rule allowlist scoping, the static
-fallback and signed-binary exclusion.
+fallback, signed-binary exclusion and the h2testw/CryptoLocker entropy boundary.
 
 ## Limitations
 
-- One malicious family is not enough to estimate FNR. A second family, packers,
-  and API-obfuscated mutants are still required.
-- The malware is 61 MiB; many runs hit the worker timeout. The detector is
-  explicitly allowed to decide from a partial trace, which is why the
+- The 61 families are public, mostly older, and equal-weighted. They are not a
+  prevalence sample and do not include API-obfuscated mutants beyond the five
+  overlay mutations.
+- `winmaster_inst.exe` is 61 MiB; many runs hit the worker timeout. The detector
+  is explicitly allowed to decide from a partial trace, which is why the
   instruction and branch counts are lower than a full run.
+- Signed malware with a normal import table can evade the static fallback; the
+  signed-import rule only covers tiny import tables.
 - The snapshot explorer is bounded and does not merge state or roll back
   external side effects.
-- No number here is a production FPR/FNR claim; this is a regression baseline.
+- No number here is a production FPR/FNR claim; this is a regression baseline
+  with 15 benign and 66 malicious samples.

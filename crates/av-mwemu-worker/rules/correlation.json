@@ -33,18 +33,18 @@
   },
   {
     "id": "corr/pe-wx-entropy",
-    "version": 1,
+    "version": 2,
     "status": "test",
     "severity": "high",
     "score": 0.82,
     "family": "corr_pe_wx_entropy",
-    "description": "High-entropy executable/writable section plus an import-starved PE: packed loader behavior with two independent static signals.",
+    "description": "High-entropy executable/writable section plus a high-entropy PE: packed loader behavior with two static signals.",
     "falsepositives": [
       "Packed commercial installers"
     ],
     "requires_all": [
       "pe/wx-entropy",
-      "pe/entropy-low-imports"
+      "pe/high-entropy"
     ]
   }
 ]

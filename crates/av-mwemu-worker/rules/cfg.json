@@ -120,43 +120,6 @@
     ]
   },
   {
-    "id": "pe/entropy-low-imports",
-    "version": 1,
-    "status": "test",
-    "severity": "medium",
-    "score": 0.62,
-    "family": "pe_entropy_low_imports",
-    "telemetry": "pe",
-    "description": "High section entropy with very few import descriptors, typical of a packed loader.",
-    "falsepositives": [
-      "Small packed utilities",
-      "Delay-loaded installers"
-    ],
-    "match": [
-      { "field": "max_entropy", "op": ">=", "value": 7.2 },
-      { "field": "imports", "op": "<=", "value": 10 },
-      { "field": "file_size", "op": ">=", "value": 10000 }
-    ]
-  },
-  {
-    "id": "pe/wx-section",
-    "version": 1,
-    "status": "test",
-    "severity": "medium",
-    "score": 0.58,
-    "family": "pe_wx_section",
-    "telemetry": "pe",
-    "description": "Executable and writable section in a non-trivial PE.",
-    "falsepositives": [
-      "JIT runtimes",
-      "Packed installers"
-    ],
-    "match": [
-      { "field": "wx_sections", "op": ">=", "value": 1 },
-      { "field": "file_size", "op": ">=", "value": 10000 }
-    ]
-  },
-  {
     "id": "pe/high-entropy",
     "version": 1,
     "status": "test",
@@ -164,7 +127,7 @@
     "score": 0.60,
     "family": "pe_high_entropy",
     "telemetry": "pe",
-    "description": "Very high section entropy in a non-trivial PE, with too few imports for a normal application.",
+    "description": "High section entropy with a small import table in a non-trivial PE.",
     "falsepositives": [
       "Packed commercial installers",
       "Protected game/runtime binaries"
@@ -173,6 +136,44 @@
       { "field": "max_entropy", "op": ">=", "value": 7.1 },
       { "field": "imports", "op": "<=", "value": 10 },
       { "field": "file_size", "op": ">=", "value": 50000 }
+    ]
+  },
+  {
+    "id": "pe/mid-entropy",
+    "version": 3,
+    "status": "test",
+    "severity": "medium",
+    "score": 0.56,
+    "family": "pe_mid_entropy",
+    "telemetry": "pe",
+    "description": "Mid/high entropy with at most 10 imports, excluding common unsigned benign binaries with a broader import table.",
+    "falsepositives": [
+      "Packed installers",
+      "Small game loaders"
+    ],
+    "match": [
+      { "field": "imports", "op": "<=", "value": 10 },
+      { "field": "file_size", "op": ">=", "value": 100000 },
+      { "field": "max_entropy", "op": ">=", "value": 6.3 }
+    ]
+  },
+  {
+    "id": "pe/mid-entropy-15",
+    "version": 1,
+    "status": "test",
+    "severity": "medium",
+    "score": 0.54,
+    "family": "pe_mid_entropy_15",
+    "telemetry": "pe",
+    "description": "Mid/high entropy with 11-15 imports; the higher entropy floor keeps ordinary tools out.",
+    "falsepositives": [
+      "Packed installers"
+    ],
+    "match": [
+      { "field": "imports", "op": "<=", "value": 15 },
+      { "field": "imports", "op": ">", "value": 10 },
+      { "field": "file_size", "op": ">=", "value": 100000 },
+      { "field": "max_entropy", "op": ">=", "value": 6.6 }
     ]
   },
   {
@@ -213,69 +214,14 @@
     ]
   },
   {
-    "id": "pe/very-high-entropy",
-    "version": 1,
-    "status": "test",
-    "severity": "medium",
-    "score": 0.60,
-    "family": "pe_very_high_entropy",
-    "telemetry": "pe",
-    "description": "Very high section entropy in a non-trivial unsigned PE, even when the import count is not tiny.",
-    "falsepositives": [
-      "Protected commercial installers"
-    ],
-    "match": [
-      { "field": "max_entropy", "op": ">=", "value": 7.7 },
-      { "field": "imports", "op": "<=", "value": 20 },
-      { "field": "file_size", "op": ">=", "value": 100000 }
-    ]
-  },
-  {
-    "id": "pe/mid-entropy-import-starved",
-    "version": 1,
-    "status": "test",
-    "severity": "medium",
-    "score": 0.56,
-    "family": "pe_mid_entropy_import_starved",
-    "telemetry": "pe",
-    "description": "Mid-size PE with mid/high entropy and very few imports.",
-    "falsepositives": [
-      "Packed installers",
-      "Small game loaders"
-    ],
-    "match": [
-      { "field": "imports", "op": "<=", "value": 10 },
-      { "field": "file_size", "op": ">=", "value": 100000 },
-      { "field": "max_entropy", "op": ">=", "value": 6.3 }
-    ]
-  },
-  {
-    "id": "pe/mid-entropy-15-imports",
-    "version": 1,
-    "status": "test",
-    "severity": "medium",
-    "score": 0.54,
-    "family": "pe_mid_entropy_15_imports",
-    "telemetry": "pe",
-    "description": "Mid-size PE with mid/high entropy and at most 15 imports.",
-    "falsepositives": [
-      "Packed installers"
-    ],
-    "match": [
-      { "field": "imports", "op": "<=", "value": 15 },
-      { "field": "file_size", "op": ">=", "value": 100000 },
-      { "field": "max_entropy", "op": ">=", "value": 6.6 }
-    ]
-  },
-  {
-    "id": "pe/small-mid-entropy-import-starved",
-    "version": 1,
+    "id": "pe/small-mid-entropy",
+    "version": 2,
     "status": "test",
     "severity": "low",
     "score": 0.54,
-    "family": "pe_small_mid_entropy_import_starved",
+    "family": "pe_small_mid_entropy",
     "telemetry": "pe",
-    "description": "Small PE with mid entropy and very few imports.",
+    "description": "Small PE with mid entropy and a small import table.",
     "falsepositives": [
       "Tiny native utilities"
     ],
@@ -284,24 +230,6 @@
       { "field": "file_size", "op": ">=", "value": 10000 },
       { "field": "file_size", "op": "<", "value": 100000 },
       { "field": "max_entropy", "op": ">=", "value": 5.5 }
-    ]
-  },
-  {
-    "id": "pe/large-import-starved",
-    "version": 1,
-    "status": "test",
-    "severity": "medium",
-    "score": 0.55,
-    "family": "pe_large_import_starved",
-    "telemetry": "pe",
-    "description": "Large PE with mid entropy and relatively few imports.",
-    "falsepositives": [
-      "Resource-heavy applications"
-    ],
-    "match": [
-      { "field": "imports", "op": "<=", "value": 15 },
-      { "field": "file_size", "op": ">=", "value": 1000000 },
-      { "field": "max_entropy", "op": ">=", "value": 6.5 }
     ]
   },
   {

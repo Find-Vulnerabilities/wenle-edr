@@ -14,6 +14,7 @@ measured benign sample hit it and the rule was changed or scoped.
 | `pe/high-entropy` | 1 | `aitstatic.exe` | 0.62 | Microsoft-signed, entropy 7.74 | signed PE (`certificate_size > 0`) excluded from static rules |
 | `pe/high-entropy` | 1 | `MRT.exe` | 0.60 | Microsoft-signed, entropy 7.54 | same signed-PE exclusion |
 | `pe/signed-import-starved` | 1 | `vulkaninfo.exe`, `vulkaninfo-1-999-0-0-0.exe` | 0.58 | signed, 2 imports, but 26k-instruction trace | rule now requires `instructions <= 3000` (loader-stopped only) |
+| `pe/mid-entropy` | 2 | `h2testw.exe` | 0.56 | merged rule accepted imports <= 15 at entropy 6.59 | split: `pe/mid-entropy` imports <= 10; `pe/mid-entropy-15` imports 11-15 and entropy >= 6.6 |
 
 After the guard, the 15-sample benign corpus is 0/15 flagged. The
 `vulkaninfo.exe` name is also present in the `cfg/address-starvation`
@@ -29,15 +30,12 @@ cfg/call-starvation    test
 cfg/address-starvation test
 cfg/return-starvation  test
 pe/wx-entropy          test
-pe/entropy-low-imports test
-pe/wx-section          test
 pe/high-entropy        test
+pe/mid-entropy         test
+pe/mid-entropy-15      test
 pe/import-starvation   test
 pe/tiny-import-starvation test
-pe/very-high-entropy   test
-pe/mid-entropy-import-starved test
-pe/small-mid-entropy-import-starved test
-pe/large-import-starved test
+pe/small-mid-entropy   test
 pe/signed-import-starved test
 pe/signed-high-entropy test
 corr/cfg-volume-address-starvation test
@@ -45,9 +43,10 @@ corr/cfg-volume-call-star          test
 corr/pe-wx-entropy                 test
 ```
 
-`stable` is deliberately not claimed. The corpus has 15 benign files but only
-one malicious family; a stable rule needs multiple families, packers and
-API-obfuscated mutants, plus a long observation window.
+`stable` is deliberately not claimed. The corpus now has 15 benign files and
+61 malicious families (66 samples with mutations), but it is still a static
+corpus: no observation window, no API-obfuscated mutants beyond the overlay
+mutations, and no representative prevalence sample.
 
 ## Allowlist policy
 

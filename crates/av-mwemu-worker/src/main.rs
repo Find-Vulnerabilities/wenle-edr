@@ -1025,7 +1025,7 @@ mod cfg_tests {
                 assert!(ops.contains(&clause.op.as_str()), "{}: op {}", rule.id, clause.op);
             }
         }
-        assert_eq!(cfg_rules().len(), 18);
+        assert_eq!(cfg_rules().len(), 14);
     }
 
     #[test]
@@ -1064,8 +1064,9 @@ mod cfg_tests {
         let outcome = cfg_detection(&cfg, "BlackEnergy.exe");
         for family in [
             "pe_wx_entropy",
-            "pe_entropy_low_imports",
-            "pe_wx_section",
+            "pe_high_entropy",
+            "pe_import_starvation",
+            "pe_small_mid_entropy",
             "corr_pe_wx_entropy",
         ] {
             assert!(
@@ -1102,6 +1103,31 @@ mod cfg_tests {
             .findings
             .iter()
             .any(|finding| finding["rule_id"] == "pe/signed-import-starved"));
+    }
+
+    #[test]
+    fn merged_mid_entropy_does_not_flag_h2testw() {
+        let h2 = json!({
+            "available": true,
+            "instructions": 17,
+            "max_entropy": 6.59,
+            "wx_sections": 0,
+            "imports": 12,
+            "file_size": 418816,
+        });
+        assert!(cfg_detection(&h2, "h2testw.exe").findings.is_empty());
+
+        let crypto = json!({
+            "available": true,
+            "instructions": 10,
+            "max_entropy": 7.97,
+            "imports": 14,
+            "file_size": 346112,
+        });
+        assert!(cfg_detection(&crypto, "CryptoLocker.exe")
+            .findings
+            .iter()
+            .any(|finding| finding["rule_id"] == "pe/mid-entropy-15"));
     }
 
     #[test]
