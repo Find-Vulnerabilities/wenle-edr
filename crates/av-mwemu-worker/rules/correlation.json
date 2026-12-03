@@ -1,0 +1,34 @@
+[
+  {
+    "id": "corr/cfg-volume-address-starvation",
+    "version": 1,
+    "status": "test",
+    "severity": "high",
+    "score": 0.86,
+    "family": "corr_cfg_volume_address_starvation",
+    "description": "Large dense control flow plus address reuse: unpacking or generated code with very little distinct code.",
+    "falsepositives": [
+      "Interpreter or JIT runtimes with generated trampolines"
+    ],
+    "requires_all": [
+      "cfg/volume",
+      "cfg/address-starvation"
+    ]
+  },
+  {
+    "id": "corr/cfg-volume-call-star",
+    "version": 1,
+    "status": "test",
+    "severity": "high",
+    "score": 0.84,
+    "family": "corr_cfg_volume_call_starvation",
+    "description": "Large dense control flow with almost no calls: an unpacker that has not reached the normal API layer.",
+    "falsepositives": [
+      "Fully inlined generated routines"
+    ],
+    "requires_all": [
+      "cfg/volume",
+      "cfg/call-starvation"
+    ]
+  }
+]

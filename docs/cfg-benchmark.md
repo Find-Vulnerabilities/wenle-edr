@@ -34,6 +34,62 @@ or more is treated as flagged for this benchmark. The starvation rules require
 the density guard on purpose: `sppsvc.exe` is also call/address-starved
 (calls=6, unique=82) but its density is 0.166, so it must not be convicted.
 
+## Correlation
+
+Two correlation rules combine independent CFG signals:
+
+```
+corr/cfg-volume-address-starvation
+  requires cfg/volume + cfg/address-starvation   score 0.86
+
+corr/cfg-volume-call-star
+  requires cfg/volume + cfg/call-starvation      score 0.84
+```
+
+`winmaster_inst.exe` now returns six findings: five atomic rules plus the
+address-starvation correlation. The correlation finding carries `sources`, so
+the score is explainable rather than a larger unexplained number.
+
+## Audit / shadow mode
+
+The worker accepts `--audit` or `WENLE_DETECTION_MODE=audit`:
+
+```
+detection_mode = audit
+enforced       = false
+finding action = report
+```
+
+The score and findings are still recorded; the caller is told not to enforce.
+Default is `enforce`, so existing behavior does not change silently.
+
+## Allowlist and suppression
+
+Allowlists are per rule. The example in `cfg/address-starvation` names
+`vulkaninfo.exe`; when it matches, the worker returns:
+
+```
+suppressed_rules = ["cfg/address-starvation"]
+```
+
+Other rules still fire, and a global verdict is not hidden. This is a
+scoped suppression, not a SHA-256 blocklist.
+
+## Mutation check
+
+Five overlay mutations of the fake installer were generated with
+`tools/mutate_pe.ps1` and scanned:
+
+```
+5/5 flagged
+score 0.86
+FNR 0/5 for this mutation set
+```
+
+Overlay mutations change file bytes/size but not control flow; this is a
+robustness check, not an evasion corpus. It says the detector is not tied to a
+hash or exact file length.
+
 ## Detection-as-code
 
 The five rules are not hardcoded in Rust. They live in
@@ -51,9 +107,11 @@ The evaluator only understands known numeric fields (`instructions`,
 operators never match, and a schema test rejects duplicate ids, missing
 `falsepositives`, unknown telemetry, empty match lists and invalid scores.
 
-`status` starts at `experimental`. Promotion to `test`/`stable` requires a
-larger corpus and a per-rule false-positive record; the current one-malicious
-sample is not enough.
+The five atomic rules and two correlation rules are now `status: test`.
+`experimental -> test` required the per-rule negative fixture, the 15-benign
+FPR run and `docs/cfg-rule-fp.md`; this is recorded rather than implied.
+Promotion to `stable` is deliberately withheld: one malicious family and five
+overlay mutations are not enough evidence for production stability.
 
 The snapshot explorer (`--explore`) is separate. It is bounded by
 `WENLE_MWEMU_EXPLORE_BUDGET` (default 64) and returns:
@@ -121,8 +179,9 @@ Unit tests:
 cargo test -p av-mwemu-worker
 ```
 
-Four tests cover the volume rule, the large-benign density boundary, a short
-clean run, and an unavailable trace.
+Eight tests cover the five rule families, the large-benign density boundary, a
+short clean run, an unavailable trace, schema/metadata validation, unknown
+fields/operators, correlation metadata and per-rule allowlist scoping.
 
 ## Limitations
 

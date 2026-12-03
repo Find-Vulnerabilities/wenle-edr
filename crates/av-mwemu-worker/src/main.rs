@@ -34,6 +34,7 @@ struct Engine {
     registry: Option<PathBuf>,
     maps: Option<PathBuf>,
     explore: bool,
+    audit: bool,
 }
 
 impl Engine {
@@ -53,6 +54,7 @@ fn main() {
     let mut queue = false;
     let mut once = false;
     let mut explore = false;
+    let mut audit = false;
     let mut args = std::env::args().skip(1);
     while let Some(arg) = args.next() {
         match arg.as_str() {
@@ -62,9 +64,10 @@ fn main() {
             "--queue" => queue = true,
             "--once" => once = true,
             "--explore" => explore = true,
+            "--audit" => audit = true,
             "--help" | "-h" => {
-                println!("wenle-mwemu --sample FILE --out DIR [--seconds N] [--explore]");
-                println!("wenle-mwemu --queue [--seconds N] [--explore]");
+                println!("wenle-mwemu --sample FILE --out DIR [--seconds N] [--explore] [--audit]");
+                println!("wenle-mwemu --queue [--seconds N] [--explore] [--audit]");
                 return;
             }
             other => {
@@ -76,6 +79,9 @@ fn main() {
     let mut engine = load_engine();
     if explore {
         engine.explore = true;
+    }
+    if audit {
+        engine.audit = true;
     }
     if queue || once {
         run_queue(&engine, seconds, once);
@@ -176,7 +182,10 @@ fn load_engine() -> Engine {
         candidate.is_file().then_some(candidate)
     });
     let explore = std::env::var_os("WENLE_MWEMU_EXPLORE").is_some();
-    Engine { binary, seconds, username, hostname, domain, endpoint, registry, maps, explore }
+    let audit = std::env::var("WENLE_DETECTION_MODE")
+        .map(|mode| mode.eq_ignore_ascii_case("audit"))
+        .unwrap_or(false);
+    Engine { binary, seconds, username, hostname, domain, endpoint, registry, maps, explore, audit }
 }
 
 fn run_queue(engine: &Engine, seconds: Option<u64>, once: bool) {
@@ -348,7 +357,11 @@ fn run_one(
             }
         }
     }
-    let cfg_verdict = cfg_detection(&cfg);
+    let sample_name = sample
+        .file_name()
+        .and_then(|name| name.to_str())
+        .unwrap_or_default();
+    let cfg_verdict = cfg_detection(&cfg, sample_name);
     let mut events = parsed.events;
     let mut apis = parsed.apis;
     let mut unsupported = parsed.unsupported;
@@ -445,15 +458,23 @@ fn run_one(
         .map_err(|error| error.to_string())?;
     let events = report["runs"][0]["events"].as_array().cloned().unwrap_or_default();
     let (mut score, mut findings, decisive) = analyse(&events);
-    if let Some((cfg_score, cfg_findings)) = cfg_verdict {
-        score = score.max(cfg_score);
-        findings.extend(cfg_findings);
+    if !cfg_verdict.findings.is_empty() {
+        score = score.max(cfg_verdict.score);
+    }
+    findings.extend(cfg_verdict.findings);
+    let suppressed_rules = cfg_verdict.suppressed;
+    let action = if engine.audit { "report" } else { "detect" };
+    for finding in &mut findings {
+        finding["action"] = json!(action);
     }
     let summary = json!({
         "sample": std::fs::canonicalize(sample).unwrap_or_else(|_| sample.to_path_buf()).display().to_string(),
         "sha256": sha,
         "score": score,
         "findings": findings,
+        "detection_mode": if engine.audit { "audit" } else { "enforce" },
+        "enforced": !engine.audit,
+        "suppressed_rules": suppressed_rules,
         "decisive": decisive,
         "unpacked": [],
         "events": events.len(),
@@ -512,6 +533,8 @@ struct CfgRule {
     telemetry: String,
     description: String,
     falsepositives: Vec<String>,
+    #[serde(default)]
+    allowlist: Vec<String>,
     #[serde(rename = "match")]
     clauses: Vec<CfgClause>,
 }
@@ -549,13 +572,37 @@ impl CfgFacts {
     }
 }
 
+#[derive(Debug, Deserialize)]
+struct CorrelationRule {
+    id: String,
+    version: u32,
+    status: String,
+    severity: String,
+    score: f64,
+    family: String,
+    description: String,
+    falsepositives: Vec<String>,
+    requires_all: Vec<String>,
+}
+
 const CFG_RULES_JSON: &str = include_str!("../rules/cfg.json");
+const CORRELATION_RULES_JSON: &str = include_str!("../rules/correlation.json");
 
 fn cfg_rules() -> &'static [CfgRule] {
     static RULES: OnceLock<Vec<CfgRule>> = OnceLock::new();
     RULES
         .get_or_init(|| {
             serde_json::from_str(CFG_RULES_JSON).expect("embedded rules/cfg.json is valid")
+        })
+        .as_slice()
+}
+
+fn correlation_rules() -> &'static [CorrelationRule] {
+    static RULES: OnceLock<Vec<CorrelationRule>> = OnceLock::new();
+    RULES
+        .get_or_init(|| {
+            serde_json::from_str(CORRELATION_RULES_JSON)
+                .expect("embedded rules/correlation.json is valid")
         })
         .as_slice()
 }
@@ -603,18 +650,47 @@ fn clause_matches(clause: &CfgClause, facts: CfgFacts) -> bool {
     }
 }
 
+#[derive(Default)]
+struct CfgOutcome {
+    score: f64,
+    findings: Vec<Value>,
+    suppressed: Vec<String>,
+}
+
 /// Evaluate every rule against the trace facts. A finding keeps the rule's
 /// metadata so a reviewer can explain, suppress or deprecate it individually.
-fn cfg_detection(cfg: &Value) -> Option<(f64, Vec<Value>)> {
-    let facts = cfg_facts(cfg)?;
-    let matched: Vec<&CfgRule> = cfg_rules()
-        .iter()
-        .filter(|rule| rule.clauses.iter().all(|clause| clause_matches(clause, facts)))
-        .collect();
-    if matched.is_empty() {
-        return None;
+fn cfg_detection(cfg: &Value, sample_name: &str) -> CfgOutcome {
+    let Some(facts) = cfg_facts(cfg) else {
+        return CfgOutcome::default();
+    };
+    let mut matched: Vec<&CfgRule> = Vec::new();
+    let mut suppressed = Vec::new();
+    for rule in cfg_rules() {
+        if rule
+            .allowlist
+            .iter()
+            .any(|name| name.eq_ignore_ascii_case(sample_name))
+        {
+            suppressed.push(rule.id.clone());
+            continue;
+        }
+        if rule
+            .clauses
+            .iter()
+            .all(|clause| clause_matches(clause, facts))
+        {
+            matched.push(rule);
+        }
     }
-    let findings = matched
+    if matched.is_empty() {
+        return CfgOutcome {
+            score: 0.0,
+            findings: Vec::new(),
+            suppressed,
+        };
+    }
+    let matched_ids: Vec<&str> = matched.iter().map(|rule| rule.id.as_str()).collect();
+    let mut findings: Vec<Value> = matched
         .iter()
         .map(|rule| {
             json!({
@@ -633,11 +709,39 @@ fn cfg_detection(cfg: &Value) -> Option<(f64, Vec<Value>)> {
             })
         })
         .collect();
-    let score = matched
+    let mut score = matched
         .iter()
         .map(|rule| rule.score)
         .fold(0.0, f64::max);
-    Some((score, findings))
+    for rule in correlation_rules() {
+        if rule
+            .requires_all
+            .iter()
+            .all(|required| matched_ids.iter().any(|id| id == required))
+        {
+            findings.push(json!({
+                "family": rule.family,
+                "rule_id": rule.id,
+                "version": rule.version,
+                "status": rule.status,
+                "severity": rule.severity,
+                "confidence": rule.score,
+                "telemetry": "correlation",
+                "calls": facts.branches,
+                "examples": [rule.family],
+                "sources": rule.requires_all,
+                "description": rule.description,
+                "falsepositives": rule.falsepositives,
+                "source": "correlation",
+            }));
+            score = score.max(rule.score);
+        }
+    }
+    CfgOutcome {
+        score,
+        findings,
+        suppressed,
+    }
 }
 
 #[cfg(test)]
@@ -655,9 +759,12 @@ mod cfg_tests {
             "returns": 0,
             "unique_addresses": 182,
         });
-        let (score, findings) = cfg_detection(&cfg).expect("the fake installer is flagged");
-        assert!((score - 0.78).abs() < f64::EPSILON);
-        assert_eq!(findings.len(), cfg_rules().len());
+        let outcome = cfg_detection(&cfg, "winmaster_inst.exe");
+        let (score, findings) = (outcome.score, outcome.findings);
+        assert!((score - 0.86).abs() < f64::EPSILON);
+        assert!(findings.len() > cfg_rules().len());
+        assert!(findings.iter().any(|finding| finding["family"]
+            == "corr_cfg_volume_address_starvation"));
         for family in [
             "cfg_volume",
             "cfg_branch_density",
@@ -685,7 +792,7 @@ mod cfg_tests {
             "returns": 2,
             "unique_addresses": 82,
         });
-        assert!(cfg_detection(&cfg).is_none());
+        assert!(cfg_detection(&cfg, "sppsvc.exe").findings.is_empty());
     }
 
     #[test]
@@ -695,13 +802,38 @@ mod cfg_tests {
             "instructions": 438,
             "conditional_branches": 42,
         });
-        assert!(cfg_detection(&cfg).is_none());
+        assert!(cfg_detection(&cfg, "hello_win_x64.exe").findings.is_empty());
     }
 
     #[test]
     fn unavailable_cfg_never_convicts() {
         let cfg = json!({"available": false});
-        assert!(cfg_detection(&cfg).is_none());
+        assert!(cfg_detection(&cfg, "anything.exe").findings.is_empty());
+    }
+
+    #[test]
+    fn per_rule_allowlist_suppresses_only_that_rule() {
+        let cfg = json!({
+            "available": true,
+            "instructions": 85_048,
+            "conditional_branches": 25_193,
+            "calls": 2,
+            "returns": 0,
+            "unique_addresses": 182,
+        });
+        let outcome = cfg_detection(&cfg, "vulkaninfo.exe");
+        assert!(outcome
+            .suppressed
+            .iter()
+            .any(|id| id == "cfg/address-starvation"));
+        assert!(!outcome
+            .findings
+            .iter()
+            .any(|finding| finding["rule_id"] == "cfg/address-starvation"));
+        assert!(outcome
+            .findings
+            .iter()
+            .any(|finding| finding["rule_id"] == "cfg/volume"));
     }
 
     #[test]
@@ -733,6 +865,26 @@ mod cfg_tests {
             }
         }
         assert_eq!(cfg_rules().len(), 5);
+    }
+
+    #[test]
+    fn correlation_rules_have_metadata_and_multiple_sources() {
+        let mut ids = HashSet::new();
+        for rule in correlation_rules() {
+            assert!(ids.insert(rule.id.as_str()), "duplicate correlation id: {}", rule.id);
+            assert!(!rule.description.is_empty(), "{}: description", rule.id);
+            assert!(!rule.falsepositives.is_empty(), "{}: falsepositives", rule.id);
+            assert!(rule.requires_all.len() >= 2, "{}: needs multiple sources", rule.id);
+            assert!((0.0..=1.0).contains(&rule.score), "{}: score", rule.id);
+            for required in &rule.requires_all {
+                assert!(
+                    cfg_rules().iter().any(|atomic| atomic.id == *required),
+                    "{}: unknown source {required}",
+                    rule.id
+                );
+            }
+        }
+        assert_eq!(correlation_rules().len(), 2);
     }
 
     #[test]
