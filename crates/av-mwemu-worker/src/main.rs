@@ -548,6 +548,8 @@ struct CfgRule {
     falsepositives: Vec<String>,
     #[serde(default)]
     allowlist: Vec<String>,
+    #[serde(default)]
+    signed_ok: bool,
     #[serde(rename = "match")]
     clauses: Vec<CfgClause>,
 }
@@ -820,7 +822,7 @@ fn cfg_detection(cfg: &Value, sample_name: &str) -> CfgOutcome {
         // Authenticode table. Do not let the packer fallback convict them;
         // signed malware can evade this fallback, which is why it is only a
         // fallback and not the primary detector.
-        if rule.telemetry == "pe" && facts.certificate_size > 0.0 {
+        if rule.telemetry == "pe" && facts.certificate_size > 0.0 && !rule.signed_ok {
             continue;
         }
         if rule
@@ -1023,7 +1025,7 @@ mod cfg_tests {
                 assert!(ops.contains(&clause.op.as_str()), "{}: op {}", rule.id, clause.op);
             }
         }
-        assert_eq!(cfg_rules().len(), 11);
+        assert_eq!(cfg_rules().len(), 16);
     }
 
     #[test]
@@ -1077,7 +1079,7 @@ mod cfg_tests {
             "instructions": 14,
             "max_entropy": 7.8,
             "wx_sections": 1,
-            "imports": 2,
+            "imports": 10,
             "file_size": 76288,
             "certificate_size": 4096,
         });
@@ -1086,8 +1088,20 @@ mod cfg_tests {
                 .findings
                 .iter()
                 .all(|finding| finding["telemetry"] != "pe"),
-            "signed binaries must not be convicted by the static fallback"
+            "signed binaries must not be convicted by the unsigned static fallback"
         );
+
+        let signed_loader = json!({
+            "available": true,
+            "instructions": 17,
+            "imports": 2,
+            "file_size": 26112,
+            "certificate_size": 5536,
+        });
+        assert!(cfg_detection(&signed_loader, "PlugX.exe")
+            .findings
+            .iter()
+            .any(|finding| finding["rule_id"] == "pe/signed-import-starved"));
     }
 
     #[test]

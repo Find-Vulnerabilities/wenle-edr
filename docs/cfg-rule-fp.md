@@ -33,6 +33,11 @@ pe/wx-section          test
 pe/high-entropy        test
 pe/import-starvation   test
 pe/tiny-import-starvation test
+pe/very-high-entropy   test
+pe/mid-entropy-import-starved test
+pe/small-mid-entropy-import-starved test
+pe/large-import-starved test
+pe/signed-import-starved test
 corr/cfg-volume-address-starvation test
 corr/cfg-volume-call-star          test
 corr/pe-wx-entropy                 test

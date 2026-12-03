@@ -170,8 +170,8 @@
       "Protected game/runtime binaries"
     ],
     "match": [
-      { "field": "max_entropy", "op": ">=", "value": 7.5 },
-      { "field": "imports", "op": "<=", "value": 20 },
+      { "field": "max_entropy", "op": ">=", "value": 7.1 },
+      { "field": "imports", "op": "<=", "value": 10 },
       { "field": "file_size", "op": ">=", "value": 50000 }
     ]
   },
@@ -210,6 +210,98 @@
       { "field": "imports", "op": "<=", "value": 5 },
       { "field": "file_size", "op": ">=", "value": 10000 },
       { "field": "file_size", "op": "<", "value": 50000 }
+    ]
+  },
+  {
+    "id": "pe/very-high-entropy",
+    "version": 1,
+    "status": "test",
+    "severity": "medium",
+    "score": 0.60,
+    "family": "pe_very_high_entropy",
+    "telemetry": "pe",
+    "description": "Very high section entropy in a non-trivial unsigned PE, even when the import count is not tiny.",
+    "falsepositives": [
+      "Protected commercial installers"
+    ],
+    "match": [
+      { "field": "max_entropy", "op": ">=", "value": 7.8 },
+      { "field": "imports", "op": "<=", "value": 20 },
+      { "field": "file_size", "op": ">=", "value": 100000 }
+    ]
+  },
+  {
+    "id": "pe/mid-entropy-import-starved",
+    "version": 1,
+    "status": "test",
+    "severity": "medium",
+    "score": 0.56,
+    "family": "pe_mid_entropy_import_starved",
+    "telemetry": "pe",
+    "description": "Mid-size PE with mid/high entropy and very few imports.",
+    "falsepositives": [
+      "Packed installers",
+      "Small game loaders"
+    ],
+    "match": [
+      { "field": "imports", "op": "<=", "value": 8 },
+      { "field": "file_size", "op": ">=", "value": 100000 },
+      { "field": "max_entropy", "op": ">=", "value": 6.4 }
+    ]
+  },
+  {
+    "id": "pe/small-mid-entropy-import-starved",
+    "version": 1,
+    "status": "test",
+    "severity": "low",
+    "score": 0.54,
+    "family": "pe_small_mid_entropy_import_starved",
+    "telemetry": "pe",
+    "description": "Small PE with mid entropy and very few imports.",
+    "falsepositives": [
+      "Tiny native utilities"
+    ],
+    "match": [
+      { "field": "imports", "op": "<=", "value": 8 },
+      { "field": "file_size", "op": ">=", "value": 10000 },
+      { "field": "file_size", "op": "<", "value": 100000 },
+      { "field": "max_entropy", "op": ">=", "value": 5.5 }
+    ]
+  },
+  {
+    "id": "pe/large-import-starved",
+    "version": 1,
+    "status": "test",
+    "severity": "medium",
+    "score": 0.55,
+    "family": "pe_large_import_starved",
+    "telemetry": "pe",
+    "description": "Large PE with mid entropy and relatively few imports.",
+    "falsepositives": [
+      "Resource-heavy applications"
+    ],
+    "match": [
+      { "field": "imports", "op": "<=", "value": 15 },
+      { "field": "file_size", "op": ">=", "value": 1000000 },
+      { "field": "max_entropy", "op": ">=", "value": 6.5 }
+    ]
+  },
+  {
+    "id": "pe/signed-import-starved",
+    "version": 1,
+    "status": "test",
+    "severity": "medium",
+    "score": 0.58,
+    "family": "pe_signed_import_starved",
+    "telemetry": "pe",
+    "description": "Signed PE with almost no imports; signed malware can still be a loader.",
+    "falsepositives": [
+      "Signed launcher stubs"
+    ],
+    "signed_ok": true,
+    "match": [
+      { "field": "imports", "op": "<=", "value": 3 },
+      { "field": "file_size", "op": ">=", "value": 10000 }
     ]
   }
 ]

@@ -78,7 +78,7 @@ scoped suppression, not a SHA-256 blocklist.
 ## Multi-family coverage
 
 The family corpus was expanded from one fake installer to theZoo research
-samples. Only PE files were scanned; nothing was executed. Six additional
+samples. Only PE files were scanned; nothing was executed. Sixteen additional
 Windows families were covered:
 
 | Family | Score | Main static evidence |
@@ -89,8 +89,18 @@ Windows families were covered:
 | Dyre | 0.55 | 5 imports |
 | EquationDrug | 0.62 | entropy 7.76 + 4 imports |
 | FancyBear | 0.52 | 5 imports, 23 KiB stub |
+| WannaCry | 0.62 | entropy 8.0 + 4 imports |
+| Petya | 0.60 | entropy 7.19 + 10 imports |
+| Cerber | 0.56 | entropy 6.55 + 8 imports |
+| TeslaCrypt | 0.62 | entropy 7.22 + 7 imports |
+| Cryptowall | 0.56 | entropy 6.52 + 6 imports |
+| PlugX | 0.58 | signed + 2 imports |
+| Regin | 0.58 | W+X + 2 imports |
+| Shamoon | 0.62 | entropy 7.68 + 6 imports |
+| Kelihos | 0.55 | 1.9 MB + 12 imports |
+| Rombertik | 0.54 | small + 6 imports |
 
-Together with `winmaster_inst.exe` (0.86), the detector flagged **7/7**
+Together with `winmaster_inst.exe` (0.86), the detector flagged **17/17**
 malicious families. On the 15 benign files the FPR is **0/15**.
 
 The families stopped in the loader after 6-235 instructions, which is why the
@@ -127,7 +137,7 @@ hash or exact file length.
 
 ## Detection-as-code
 
-The five rules are not hardcoded in Rust. They live in
+The 16 atomic rules are not hardcoded in Rust. They live in
 `crates/av-mwemu-worker/rules/cfg.json` and are embedded into the worker at
 build time. Each rule carries:
 
@@ -142,11 +152,11 @@ The evaluator only understands known numeric fields (`instructions`,
 operators never match, and a schema test rejects duplicate ids, missing
 `falsepositives`, unknown telemetry, empty match lists and invalid scores.
 
-The five atomic rules and two correlation rules are now `status: test`.
+The 16 atomic rules and three correlation rules are now `status: test`.
 `experimental -> test` required the per-rule negative fixture, the 15-benign
 FPR run and `docs/cfg-rule-fp.md`; this is recorded rather than implied.
-Promotion to `stable` is deliberately withheld: one malicious family and five
-overlay mutations are not enough evidence for production stability.
+Promotion to `stable` is deliberately withheld: 17 families and five overlay
+mutations are still a corpus, not a production observation window.
 
 The snapshot explorer (`--explore`) is separate. It is bounded by
 `WENLE_MWEMU_EXPLORE_BUDGET` (default 64) and returns:
@@ -166,7 +176,7 @@ for the explorer.
 | Label | Count | Source |
 |---|---:|---|
 | benign | 15 | Windows PE files, test fixtures, `h2testw` |
-| malicious families | 7 | `winmaster_inst.exe` plus BlackEnergy, CryptoLocker, Dyre, EquationDrug, FancyBear, Duqu2 from theZoo |
+| malicious families | 17 | `winmaster_inst.exe` plus 16 theZoo families (BlackEnergy, CryptoLocker, Dyre, Duqu2, EquationDrug, FancyBear, WannaCry, Petya, Cerber, TeslaCrypt, Cryptowall, PlugX, Regin, Shamoon, Kelihos, Rombertik) |
 | malicious mutations | 5 | overlay mutations of `winmaster_inst.exe` |
 
 The malicious sample is **not** in this repository. It was exported from the
@@ -176,7 +186,7 @@ test environment only for this run. Do not commit it.
 
 ```
 benign          15
-malicious       12   (7 families + 5 mutations)
+malicious       22   (17 families + 5 mutations)
 false_positives   0
 false_negatives   0
 fpr            0.0000
