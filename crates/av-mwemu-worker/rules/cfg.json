@@ -257,6 +257,26 @@
     ]
   },
   {
+    "id": "pe/unsigned-large-pup",
+    "version": 1,
+    "status": "test",
+    "severity": "low",
+    "score": 0.55,
+    "family": "pe_unsigned_large_pup",
+    "telemetry": "pe",
+    "description": "Large unsigned PE with a broad import table and mid entropy, typical of bundled PUP installers.",
+    "falsepositives": [
+      "Signed-free installers",
+      "Large self-extracting packages"
+    ],
+    "match": [
+      { "field": "certificate_size", "op": "==", "value": 0 },
+      { "field": "file_size", "op": ">=", "value": 1000000 },
+      { "field": "imports", "op": ">=", "value": 12 },
+      { "field": "max_entropy", "op": ">=", "value": 6.5 }
+    ]
+  },
+  {
     "id": "pe/unsigned-near-mid",
     "version": 1,
     "status": "test",

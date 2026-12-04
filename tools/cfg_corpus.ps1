@@ -32,7 +32,7 @@ $rows = @()
 foreach ($label in 'benign', 'malicious') {
     $dir = Join-Path $Root $label
     if (-not (Test-Path $dir)) { continue }
-    foreach ($file in Get-ChildItem $dir -File -Filter '*.exe' -Recurse) {
+    foreach ($file in Get-ChildItem $dir -File -Recurse | Where-Object { $_.Extension -in '.exe', '.dll' }) {
         # Quarantine exports sometimes keep the .exe extension on a script.
         $head = Get-Content $file.FullName -Encoding Byte -TotalCount 2 -ErrorAction SilentlyContinue
         if ($head.Count -lt 2 -or $head[0] -ne 0x4D -or $head[1] -ne 0x5A) {

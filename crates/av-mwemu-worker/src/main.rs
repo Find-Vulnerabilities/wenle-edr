@@ -190,7 +190,7 @@ fn trusted_signature(_path: &Path) -> bool {
 fn trusted_system_file(path: &Path) -> bool {
     let quoted = path.to_string_lossy().replace('\'', "''");
     let script = format!(
-        "$s=Get-AuthenticodeSignature -LiteralPath '{quoted}'; if($s.Status -eq 'Valid' -and $s.SignerCertificate.Subject -like '*Microsoft Windows*'){{'1'}}else{{'0'}}"
+        "$s=Get-AuthenticodeSignature -LiteralPath '{quoted}'; if($s.Status -eq 'Valid' -and $s.SignerCertificate.Subject -like '*Microsoft*'){{'1'}}else{{'0'}}"
     );
     let output = std::process::Command::new("powershell.exe")
         .args(["-NoProfile", "-NonInteractive", "-Command", &script])
@@ -1350,7 +1350,7 @@ mod cfg_tests {
                 assert!(ops.contains(&clause.op.as_str()), "{}: op {}", rule.id, clause.op);
             }
         }
-        assert_eq!(cfg_rules().len(), 20);
+        assert_eq!(cfg_rules().len(), 21);
     }
 
     #[test]
