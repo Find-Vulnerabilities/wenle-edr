@@ -291,7 +291,9 @@ fn run_one(
     }
     command.arg("-f").arg(sample);
     if !engine.explore {
-        command.arg("--api-mode").arg("simulate-success");
+        command
+            .arg("--api-mode").arg("simulate-success")
+            .arg("--realistic-tick");
         if engine.deep {
             command.arg("--ssdt");
         } else {
@@ -1467,7 +1469,7 @@ fn parse_explore(path: &Path) -> Value {
         return json!({});
     };
     let marker = Regex::new(
-        r"explore:\s*(\d+)\s*path\(s\),\s*(\d+)\s*edge\(s\),\s*(\d+)\s*queued",
+        r"explore:\s*(\d+)\s*path\(s\),\s*(\d+)\s*edge\(s\),\s*(\d+)\s*queued(?:\s*,\s*(\d+)\s*distinct target\(s\))?",
     )
     .expect("static explore regex");
     let Some(caps) = marker.captures(&text) else {
@@ -1482,6 +1484,7 @@ fn parse_explore(path: &Path) -> Value {
         "explored_paths": number(1),
         "explored_edges": number(2),
         "queued_paths": number(3),
+        "explored_targets": number(4),
     })
 }
 

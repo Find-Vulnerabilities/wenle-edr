@@ -186,6 +186,16 @@ Large packed samples can spend the whole worker timeout in the loader, so the
 volume/density rules are evaluated from the partial trace rather than waiting
 for the explorer.
 
+The explorer now gives a cheap coverage signal without an instruction hook: it
+prefers a queued branch target whose RIP has not been resumed yet, reports
+`explored_targets`, and remains bounded by `WENLE_MWEMU_EXPLORE_BUDGET`.
+Measured hello x64 (budget 3): 3 paths, 8 edges, 2 distinct targets. Explore
+mode deliberately does not pass `--api-mode simulate-success`; doing so stalled
+in the loader before the first branch.
+
+Normal and deep runs pass `--realistic-tick`, so `GetTickCount` advances at the
+real Windows 64 Hz cadence instead of one millisecond per read.
+
 ## x64 deep pass
 
 For an x64 sample whose first trace has fewer than 500 instructions, the worker
