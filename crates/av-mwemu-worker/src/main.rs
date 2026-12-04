@@ -138,6 +138,54 @@ fn resolve_maps_dir(root: PathBuf) -> Option<PathBuf> {
     arch.join("ntdll.dll").is_file().then_some(arch)
 }
 
+#[cfg(windows)]
+fn trusted_signature(path: &Path) -> bool {
+    use std::os::windows::ffi::OsStrExt;
+    use windows::core::PCWSTR;
+    use windows::Win32::Foundation::HWND;
+    use windows::Win32::Security::WinTrust::{
+        WinVerifyTrust, WINTRUST_ACTION_GENERIC_VERIFY_V2, WINTRUST_DATA,
+        WINTRUST_DATA_0, WINTRUST_FILE_INFO, WTD_CACHE_ONLY_URL_RETRIEVAL,
+        WTD_CHOICE_FILE, WTD_REVOKE_NONE, WTD_STATEACTION_VERIFY, WTD_UI_NONE,
+    };
+
+    let wide: Vec<u16> = path
+        .as_os_str()
+        .encode_wide()
+        .chain(std::iter::once(0))
+        .collect();
+    let mut file = WINTRUST_FILE_INFO {
+        cbStruct: std::mem::size_of::<WINTRUST_FILE_INFO>() as u32,
+        pcwszFilePath: PCWSTR(wide.as_ptr()),
+        hFile: Default::default(),
+        pgKnownSubject: std::ptr::null_mut(),
+    };
+    let mut data = WINTRUST_DATA {
+        cbStruct: std::mem::size_of::<WINTRUST_DATA>() as u32,
+        dwUIChoice: WTD_UI_NONE,
+        fdwRevocationChecks: WTD_REVOKE_NONE,
+        dwUnionChoice: WTD_CHOICE_FILE,
+        Anonymous: WINTRUST_DATA_0 { pFile: &mut file },
+        dwStateAction: WTD_STATEACTION_VERIFY,
+        dwProvFlags: WTD_CACHE_ONLY_URL_RETRIEVAL,
+        ..Default::default()
+    };
+    let mut action = WINTRUST_ACTION_GENERIC_VERIFY_V2;
+    let status = unsafe {
+        WinVerifyTrust(
+            HWND(std::ptr::null_mut()),
+            &mut action,
+            &mut data as *mut _ as *mut std::ffi::c_void,
+        )
+    };
+    status == 0
+}
+
+#[cfg(not(windows))]
+fn trusted_signature(_path: &Path) -> bool {
+    false
+}
+
 fn maps_for_machine(maps: &Path, machine: u16) -> PathBuf {
     if machine == 0x14c {
         if let Some(parent) = maps.parent() {
@@ -384,6 +432,10 @@ fn run_one(
                 object.insert("kind".to_string(), Value::String("hybrid-static".to_string()));
             }
         }
+    }
+    let trusted = trusted_signature(sample);
+    if let Some(object) = cfg.as_object_mut() {
+        object.insert("signature_trusted".to_string(), json!(trusted));
     }
     let trace_instructions = cfg
         .get("instructions")
@@ -674,6 +726,7 @@ struct CfgFacts {
     syscall_process: f64,
     syscall_memory: f64,
     syscall_write_memory: f64,
+    signature_trusted: bool,
 }
 
 impl CfgFacts {
@@ -699,6 +752,7 @@ impl CfgFacts {
             "syscall_process" => Some(self.syscall_process),
             "syscall_memory" => Some(self.syscall_memory),
             "syscall_write_memory" => Some(self.syscall_write_memory),
+            "signature_trusted" => Some(if self.signature_trusted { 1.0 } else { 0.0 }),
             _ => None,
         }
     }
@@ -779,6 +833,7 @@ fn cfg_facts(cfg: &Value) -> Option<CfgFacts> {
         syscall_process: number("syscall_process"),
         syscall_memory: number("syscall_memory"),
         syscall_write_memory: number("syscall_write_memory"),
+        signature_trusted: cfg.get("signature_trusted").and_then(Value::as_bool).unwrap_or(false),
     })
 }
 
@@ -1035,6 +1090,11 @@ fn cfg_detection(cfg: &Value, sample_name: &str) -> CfgOutcome {
         // signed malware can evade this fallback, which is why it is only a
         // fallback and not the primary detector.
         if rule.telemetry == "pe" && facts.certificate_size > 0.0 && !rule.signed_ok {
+            continue;
+        }
+        if rule.telemetry == "pe" && facts.signature_trusted && !rule.signed_ok {
+            // Catalog-signed Microsoft binaries carry no embedded certificate;
+            // WinVerifyTrust is the only reliable trust signal for them.
             continue;
         }
         if rule
