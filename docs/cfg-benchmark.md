@@ -186,6 +186,29 @@ Large packed samples can spend the whole worker timeout in the loader, so the
 volume/density rules are evaluated from the partial trace rather than waiting
 for the explorer.
 
+## x64 deep pass
+
+For an x64 sample whose first trace has fewer than 500 instructions, the worker
+runs a second pass with `--ssdt --banzai` in a nested output directory. If the
+second trace is deeper, its summary is promoted to the outer result. The deep
+pass disables the `-L` log because `--ssdt` can write hundreds of megabytes in
+seconds; trace/events remain enabled.
+
+Measured fixture:
+
+```
+hello_win_x64.exe
+first pass   438 instructions
+deep pass  14,077 instructions
+```
+
+The 81-sample regression is unchanged: 15 benign / 66 malicious, 0 FP / 0 FN.
+
+The engine's `--ssdt` is x64-only; 32-bit families cannot use this deep pass and
+continue through the PE static fallback. The deep pass is a coverage
+improvement, not full unpacking: it still relies on the engine reaching the
+unpacked code within the timeout.
+
 ## Corpus
 
 | Label | Count | Source |

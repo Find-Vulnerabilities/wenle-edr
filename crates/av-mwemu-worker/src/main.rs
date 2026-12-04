@@ -35,6 +35,7 @@ struct Engine {
     maps: Option<PathBuf>,
     explore: bool,
     audit: bool,
+    deep: bool,
 }
 
 impl Engine {
@@ -185,7 +186,7 @@ fn load_engine() -> Engine {
     let audit = std::env::var("WENLE_DETECTION_MODE")
         .map(|mode| mode.eq_ignore_ascii_case("audit"))
         .unwrap_or(false);
-    Engine { binary, seconds, username, hostname, domain, endpoint, registry, maps, explore, audit }
+    Engine { binary, seconds, username, hostname, domain, endpoint, registry, maps, explore, audit, deep: false }
 }
 
 fn run_queue(engine: &Engine, seconds: Option<u64>, once: bool) {
@@ -278,13 +279,18 @@ fn run_one(
     command.arg("-f").arg(sample);
     if !engine.explore {
         command
-            .arg("--api-mode").arg("simulate-success")
-            .arg("-v");
+            .arg("--api-mode").arg("simulate-success");
+        if engine.deep {
+            command.arg("--ssdt").arg("--banzai");
+        } else {
+            command.arg("-v");
+        }
     }
     if !engine.explore {
-        command
-            .arg("-T").arg(&trace_path)
-            .arg("-L").arg(&log_path);
+        command.arg("-T").arg(&trace_path);
+        if !engine.deep {
+            command.arg("-L").arg(&log_path);
+        }
     }
     if engine.explore {
         command
@@ -353,6 +359,44 @@ fn run_one(
             object.insert("available".to_string(), Value::Bool(true));
             if !object.contains_key("kind") {
                 object.insert("kind".to_string(), Value::String("hybrid-static".to_string()));
+            }
+        }
+    }
+    let trace_instructions = cfg
+        .get("instructions")
+        .and_then(Value::as_u64)
+        .unwrap_or(0);
+    if !engine.deep
+        && !engine.explore
+        && machine == 0x8664
+        && trace_instructions < 500
+    {
+        let mut deep = engine.clone();
+        deep.deep = true;
+        let mut deep_visited = HashSet::new();
+        let deep_out = out.join("deep");
+        if let Ok(summary) = run_one(
+            sample,
+            &deep_out,
+            &deep,
+            seconds,
+            0,
+            &mut deep_visited,
+        ) {
+            let deep_instructions = summary
+                .get("cfg")
+                .and_then(|cfg| cfg.get("instructions"))
+                .and_then(Value::as_u64)
+                .unwrap_or(0);
+            if deep_instructions > trace_instructions {
+                // `run_one` normally writes summary.json at the outer path.
+                // The deep pass is nested, so promote its summary before the
+                // early return; otherwise the caller sees no result.
+                let _ = std::fs::copy(
+                    deep_out.join("summary.json"),
+                    out.join("summary.json"),
+                );
+                return Ok(summary);
             }
         }
     }
