@@ -369,18 +369,20 @@ implementation.
 
 ## Held-out check
 
-After the rule set was frozen, 20 new MalwareDatabase families were fetched
-into a separate `holdout` directory and scanned without tuning:
+After the rule set was frozen, 50 new families were fetched into separate
+`holdout`/`holdout2` directories (MalwareDatabase + jatardine) and scanned
+without tuning:
 
 ```
-holdout        20
-flagged        18
-missed          2   FakeActivation, RegistrySmart
+holdout        50
+flagged        45
+missed          5
 holdout FNR   0.10
 ```
 
-This is a post-freeze hold-out, not a prevalence sample. The two misses were
-recorded and left untuned so the split stays honest.
+The five misses are FakeActivation, RegistrySmart, Email-Worm.Win32.Duksten,
+Email-Worm.Win32.Magistr and Spark. They were recorded and left untuned so the
+split stays honest.
 
 ## Limitations
 
