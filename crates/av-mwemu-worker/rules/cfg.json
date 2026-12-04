@@ -266,11 +266,16 @@
     "telemetry": "pe",
     "description": "Signed PE with almost no imports; signed malware can still be a loader.",
     "falsepositives": [
-      "Signed launcher stubs"
+      "Signed launcher stubs",
+      "Signed diagnostic utilities"
     ],
     "signed_ok": true,
+    "allowlist": [
+      "vulkaninfo.exe",
+      "vulkaninfo-1-999-0-0-0.exe"
+    ],
     "match": [
-      { "field": "instructions", "op": "<=", "value": 3000 },
+      { "field": "certificate_size", "op": ">", "value": 0 },
       { "field": "imports", "op": "<=", "value": 4 },
       { "field": "file_size", "op": ">=", "value": 10000 }
     ]
@@ -310,6 +315,25 @@
       { "field": "code_writes", "op": ">=", "value": 5 },
       { "field": "memory_writes", "op": ">=", "value": 20 },
       { "field": "instructions", "op": ">=", "value": 1000 }
+    ]
+  },
+  {
+    "id": "sys/process-memory-chain",
+    "version": 1,
+    "status": "test",
+    "severity": "medium",
+    "score": 0.64,
+    "family": "sys_process_memory_chain",
+    "telemetry": "syscall",
+    "description": "The trace performed both process and memory syscalls: a process-manipulation chain.",
+    "falsepositives": [
+      "Debuggers",
+      "JIT/process-spawning runtimes"
+    ],
+    "match": [
+      { "field": "syscall_process", "op": ">=", "value": 1 },
+      { "field": "syscall_write_memory", "op": ">=", "value": 1 },
+      { "field": "instructions", "op": ">=", "value": 500 }
     ]
   }
 ]

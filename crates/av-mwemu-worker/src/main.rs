@@ -284,6 +284,7 @@ fn run_one(
     let log_path = out.join("trace.txt");
     let branch_path = out.join("branches.csv");
     let events_path = out.join("events.jsonl");
+    let syscall_path = out.join("syscalls.jsonl");
     let mut command = Command::new(&engine.binary);
     if machine == 0x8664 {
         command.arg("-6");
@@ -293,7 +294,7 @@ fn run_one(
         command
             .arg("--api-mode").arg("simulate-success");
         if engine.deep {
-            command.arg("--ssdt").arg("--banzai");
+            command.arg("--ssdt");
         } else {
             command.arg("-v");
             if machine == 0x14c {
@@ -318,6 +319,9 @@ fn run_one(
         command
             .arg("--branch_trace").arg(&branch_path)
             .arg("--events-json").arg(&events_path);
+        if engine.deep {
+            command.arg("--syscall_json").arg(&syscall_path);
+        }
     }
     if let Some(maps) = &engine.maps {
         command.arg("-M").arg(maps_for_machine(maps, machine));
@@ -389,6 +393,11 @@ fn run_one(
         && machine == 0x8664
         && trace_instructions < 500
     {
+        let sample_name = sample
+            .file_name()
+            .and_then(|name| name.to_str())
+            .unwrap_or_default();
+        let original_score = cfg_detection(&cfg, sample_name).score;
         let mut deep = engine.clone();
         deep.deep = true;
         let mut deep_visited = HashSet::new();
@@ -406,7 +415,11 @@ fn run_one(
                 .and_then(|cfg| cfg.get("instructions"))
                 .and_then(Value::as_u64)
                 .unwrap_or(0);
-            if deep_instructions > trace_instructions {
+            let deep_score = summary
+                .get("score")
+                .and_then(Value::as_f64)
+                .unwrap_or(0.0);
+            if deep_instructions > trace_instructions && deep_score >= original_score {
                 // `run_one` normally writes summary.json at the outer path.
                 // The deep pass is nested, so promote its summary before the
                 // early return; otherwise the caller sees no result.
@@ -433,9 +446,17 @@ fn run_one(
         }
     }
     let (memory_writes, code_writes) = parse_memory(&log_path);
+    let syscalls = syscall_facts(&syscall_path);
     if let Some(object) = cfg.as_object_mut() {
         object.insert("memory_writes".to_string(), json!(memory_writes));
         object.insert("code_writes".to_string(), json!(code_writes));
+        for key in ["file", "registry", "process", "memory", "write_memory"] {
+            let value = syscalls
+                .get(key)
+                .and_then(Value::as_u64)
+                .unwrap_or(0);
+            object.insert(format!("syscall_{key}"), json!(value));
+        }
     }
     let sample_name = sample
         .file_name()
@@ -556,6 +577,7 @@ fn run_one(
         "enforced": !engine.audit,
         "suppressed_rules": suppressed_rules,
         "objects": object_facts(&events),
+        "syscalls": syscalls.clone(),
         "decisive": decisive,
         "unpacked": [],
         "events": events.len(),
@@ -646,6 +668,11 @@ struct CfgFacts {
     certificate_size: f64,
     memory_writes: f64,
     code_writes: f64,
+    syscall_file: f64,
+    syscall_registry: f64,
+    syscall_process: f64,
+    syscall_memory: f64,
+    syscall_write_memory: f64,
 }
 
 impl CfgFacts {
@@ -666,6 +693,11 @@ impl CfgFacts {
             "certificate_size" => Some(self.certificate_size),
             "memory_writes" => Some(self.memory_writes),
             "code_writes" => Some(self.code_writes),
+            "syscall_file" => Some(self.syscall_file),
+            "syscall_registry" => Some(self.syscall_registry),
+            "syscall_process" => Some(self.syscall_process),
+            "syscall_memory" => Some(self.syscall_memory),
+            "syscall_write_memory" => Some(self.syscall_write_memory),
             _ => None,
         }
     }
@@ -741,6 +773,11 @@ fn cfg_facts(cfg: &Value) -> Option<CfgFacts> {
         certificate_size: number("certificate_size"),
         memory_writes: number("memory_writes"),
         code_writes: number("code_writes"),
+        syscall_file: number("syscall_file"),
+        syscall_registry: number("syscall_registry"),
+        syscall_process: number("syscall_process"),
+        syscall_memory: number("syscall_memory"),
+        syscall_write_memory: number("syscall_write_memory"),
     })
 }
 
@@ -877,6 +914,50 @@ struct CfgOutcome {
 
 /// Evaluate every rule against the trace facts. A finding keeps the rule's
 /// metadata so a reviewer can explain, suppress or deprecate it individually.
+fn syscall_facts(path: &Path) -> Value {
+    let Ok(file) = std::fs::File::open(path) else {
+        return json!({"total": 0, "file": 0, "registry": 0, "process": 0, "memory": 0, "network": 0});
+    };
+    let name = Regex::new(r#""name":"([^"]+)""#).expect("static syscall name regex");
+    let mut total = 0u64;
+    let mut file_ops = 0u64;
+    let mut registry = 0u64;
+    let mut process = 0u64;
+    let mut memory = 0u64;
+    let mut write_memory = 0u64;
+    let mut network = 0u64;
+    for line in BufReader::new(file).lines().map_while(Result::ok) {
+        let Some(caps) = name.captures(&line) else {
+            continue;
+        };
+        total += 1;
+        let api = caps.get(1).map(|m| m.as_str()).unwrap_or("").to_ascii_lowercase();
+        if api.contains("createkey") || api.contains("openkey") || api.contains("setvaluekey") || api.contains("queryvaluekey") || api.contains("deletekey") {
+            registry += 1;
+        } else if api.contains("createfile") || api.contains("writefile") || api.contains("readfile") || api.contains("deletefile") || api.contains("setinformationfile") {
+            file_ops += 1;
+        } else if api.contains("createprocess") || api.contains("createthread") || api.contains("openprocess") || api.contains("terminateprocess") {
+            process += 1;
+        } else if api.contains("virtualmemory") || api.contains("mapviewofsection") {
+            memory += 1;
+            if api.contains("writevirtualmemory") || api.contains("mapviewofsection") {
+                write_memory += 1;
+            }
+        } else if api.contains("connect") || api.contains("deviceiocontrol") {
+            network += 1;
+        }
+    }
+    json!({
+        "total": total,
+        "file": file_ops,
+        "registry": registry,
+        "process": process,
+        "memory": memory,
+        "write_memory": write_memory,
+        "network": network,
+    })
+}
+
 fn object_facts(events: &[Value]) -> Value {
     let mut file = 0u64;
     let mut registry = 0u64;
@@ -1136,6 +1217,11 @@ mod cfg_tests {
             "certificate_size",
             "memory_writes",
             "code_writes",
+            "syscall_file",
+            "syscall_registry",
+            "syscall_process",
+            "syscall_memory",
+            "syscall_write_memory",
         ];
         let ops = [">=", ">", "<=", "<", "=="];
         let statuses = ["experimental", "test", "stable", "deprecated"];
@@ -1144,7 +1230,9 @@ mod cfg_tests {
             assert!(!rule.description.is_empty(), "{}: description", rule.id);
             assert!(statuses.contains(&rule.status.as_str()), "{}: status", rule.id);
             assert!(
-                rule.telemetry == "cfg" || rule.telemetry == "pe",
+                rule.telemetry == "cfg"
+                    || rule.telemetry == "pe"
+                    || rule.telemetry == "syscall",
                 "{}: telemetry",
                 rule.id
             );
@@ -1157,7 +1245,7 @@ mod cfg_tests {
                 assert!(ops.contains(&clause.op.as_str()), "{}: op {}", rule.id, clause.op);
             }
         }
-        assert_eq!(cfg_rules().len(), 16);
+        assert_eq!(cfg_rules().len(), 17);
     }
 
     #[test]
@@ -1300,6 +1388,30 @@ mod cfg_tests {
         assert_eq!(facts["process"], 1);
         assert_eq!(facts["memory"], 1);
         assert_eq!(facts["source"], "event-derived");
+    }
+
+    #[test]
+    fn syscall_chain_requires_both_process_and_memory() {
+        let only_file = json!({
+            "available": true,
+            "instructions": 2000,
+            "syscall_file": 4,
+            "syscall_process": 0,
+            "syscall_memory": 0,
+        });
+        assert!(cfg_detection(&only_file, "file.exe").findings.is_empty());
+
+        let chain = json!({
+            "available": true,
+            "instructions": 2000,
+            "syscall_process": 1,
+            "syscall_memory": 7,
+            "syscall_write_memory": 1,
+        });
+        assert!(cfg_detection(&chain, "chain.exe")
+            .findings
+            .iter()
+            .any(|finding| finding["rule_id"] == "sys/process-memory-chain"));
     }
 
     #[test]

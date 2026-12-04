@@ -152,7 +152,7 @@ hash or exact file length.
 
 ## Detection-as-code
 
-The 16 atomic rules are not hardcoded in Rust. They live in
+The 17 atomic rules are not hardcoded in Rust. They live in
 `crates/av-mwemu-worker/rules/cfg.json` and are embedded into the worker at
 build time. Each rule carries:
 
@@ -167,7 +167,7 @@ The evaluator only understands known numeric fields (`instructions`,
 operators never match, and a schema test rejects duplicate ids, missing
 `falsepositives`, unknown telemetry, empty match lists and invalid scores.
 
-The 16 atomic rules and three correlation rules are now `status: test`.
+The 17 atomic rules and three correlation rules are now `status: test`.
 `experimental -> test` required the per-rule negative fixture, the 15-benign
 FPR run and `docs/cfg-rule-fp.md`; this is recorded rather than implied.
 Promotion to `stable` is deliberately withheld: 61 families and five overlay
@@ -228,6 +228,41 @@ mem/self-modifying   code_writes >= 5, memory_writes >= 20    0.66
 The 81-sample corpus remains 15 benign / 66 malicious, 0 FP / 0 FN. In the
 current public corpus these rules are mostly silent; they are a hook for
 packed/self-modifying samples, not a replacement for unpacking.
+
+## P2 syscall facts
+
+The x64 deep pass now writes `syscalls.jsonl` through `--syscall_json`. The
+worker counts object operations by syscall name:
+
+```
+syscall_file
+syscall_registry
+syscall_process
+syscall_memory
+syscall_write_memory
+```
+
+`sys/process-memory-chain` requires a process syscall plus a write-memory
+syscall (`NtWriteVirtualMemory` / `NtMapViewOfSection`), not merely
+`NtProtectVirtualMemory`. The first version used `syscall_memory` and
+immediately false-positived on the benign `hello_win_x64.exe` fixture; the
+write-memory distinction fixes that.
+
+Measured hello x64 deep pass:
+
+```
+28 syscalls
+process 1, memory 7, write_memory 0
+score 0.40 (anti-analysis), not the chain rule
+```
+
+PE32 `--banzai` does not traverse the Windows syscall gateway, so 32-bit
+samples still rely on event-derived objects/static fallback. This is a P2
+limitation, not a completed syscall surface.
+
+Deep promotion is score-aware: a deeper trace only replaces the original result
+when its score is at least as high. This fixed a Destover regression where the
+deep trace hid the signed-import finding.
 
 ## Corpus
 
@@ -299,11 +334,12 @@ Unit tests:
 cargo test -p av-mwemu-worker
 ```
 
-Eleven tests cover the five CFG rule families, the large-benign density
+Thirteen tests cover the five CFG rule families, the large-benign density
 boundary, a short clean run, an unavailable trace, schema/metadata validation,
 unknown fields/operators, correlation metadata, per-rule allowlist scoping, the
 static fallback, signed-binary exclusion, the h2testw/CryptoLocker entropy
-boundary and the memory code-write rules.
+boundary, memory code-write rules, event-derived object facts and the
+process+write-memory syscall chain.
 
 ## Limitations
 
