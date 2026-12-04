@@ -152,7 +152,7 @@ hash or exact file length.
 
 ## Detection-as-code
 
-The 14 atomic rules are not hardcoded in Rust. They live in
+The 16 atomic rules are not hardcoded in Rust. They live in
 `crates/av-mwemu-worker/rules/cfg.json` and are embedded into the worker at
 build time. Each rule carries:
 
@@ -167,7 +167,7 @@ The evaluator only understands known numeric fields (`instructions`,
 operators never match, and a schema test rejects duplicate ids, missing
 `falsepositives`, unknown telemetry, empty match lists and invalid scores.
 
-The 14 atomic rules and three correlation rules are now `status: test`.
+The 16 atomic rules and three correlation rules are now `status: test`.
 `experimental -> test` required the per-rule negative fixture, the 15-benign
 FPR run and `docs/cfg-rule-fp.md`; this is recorded rather than implied.
 Promotion to `stable` is deliberately withheld: 61 families and five overlay
@@ -208,6 +208,26 @@ The engine's `--ssdt` is x64-only; 32-bit families cannot use this deep pass and
 continue through the PE static fallback. The deep pass is a coverage
 improvement, not full unpacking: it still relies on the engine reaching the
 unpacked code within the timeout.
+
+## P1 memory facts
+
+Normal runs enable `-m` and parse `mem_trace` writes:
+
+```
+memory_writes
+code_writes    writes whose section name contains .text/code
+```
+
+Two rules consume them:
+
+```
+mem/code-write       code_writes >= 2, instructions >= 500   0.60
+mem/self-modifying   code_writes >= 5, memory_writes >= 20    0.66
+```
+
+The 81-sample corpus remains 15 benign / 66 malicious, 0 FP / 0 FN. In the
+current public corpus these rules are mostly silent; they are a hook for
+packed/self-modifying samples, not a replacement for unpacking.
 
 ## Corpus
 
@@ -279,10 +299,11 @@ Unit tests:
 cargo test -p av-mwemu-worker
 ```
 
-Ten tests cover the five CFG rule families, the large-benign density boundary,
-a short clean run, an unavailable trace, schema/metadata validation, unknown
-fields/operators, correlation metadata, per-rule allowlist scoping, the static
-fallback, signed-binary exclusion and the h2testw/CryptoLocker entropy boundary.
+Eleven tests cover the five CFG rule families, the large-benign density
+boundary, a short clean run, an unavailable trace, schema/metadata validation,
+unknown fields/operators, correlation metadata, per-rule allowlist scoping, the
+static fallback, signed-binary exclusion, the h2testw/CryptoLocker entropy
+boundary and the memory code-write rules.
 
 ## Limitations
 

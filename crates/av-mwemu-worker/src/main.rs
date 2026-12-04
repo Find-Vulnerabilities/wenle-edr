@@ -138,6 +138,18 @@ fn resolve_maps_dir(root: PathBuf) -> Option<PathBuf> {
     arch.join("ntdll.dll").is_file().then_some(arch)
 }
 
+fn maps_for_machine(maps: &Path, machine: u16) -> PathBuf {
+    if machine == 0x14c {
+        if let Some(parent) = maps.parent() {
+            let x86 = parent.join("x86");
+            if x86.is_dir() {
+                return x86;
+            }
+        }
+    }
+    maps.to_path_buf()
+}
+
 fn load_engine() -> Engine {
     let root = sandbox_root();
     let mut binary = root.join(r"mwemu\bin\mwemu.exe");
@@ -284,12 +296,18 @@ fn run_one(
             command.arg("--ssdt").arg("--banzai");
         } else {
             command.arg("-v");
+            if machine == 0x14c {
+                // PE32 has no SSDT mode; Banzai is the only generic API
+                // fallback that continues instead of stopping at ole32/winmm.
+                command.arg("--banzai");
+            }
         }
     }
     if !engine.explore {
         command.arg("-T").arg(&trace_path);
         if !engine.deep {
             command.arg("-L").arg(&log_path);
+            command.arg("-m");
         }
     }
     if engine.explore {
@@ -302,7 +320,7 @@ fn run_one(
             .arg("--events-json").arg(&events_path);
     }
     if let Some(maps) = &engine.maps {
-        command.arg("-M").arg(maps);
+        command.arg("-M").arg(maps_for_machine(maps, machine));
     }
     if !engine.explore {
         if let Some(username) = &engine.username {
@@ -413,6 +431,11 @@ fn run_one(
                 break;
             }
         }
+    }
+    let (memory_writes, code_writes) = parse_memory(&log_path);
+    if let Some(object) = cfg.as_object_mut() {
+        object.insert("memory_writes".to_string(), json!(memory_writes));
+        object.insert("code_writes".to_string(), json!(code_writes));
     }
     let sample_name = sample
         .file_name()
@@ -620,6 +643,8 @@ struct CfgFacts {
     file_size: f64,
     overlay_ratio: f64,
     certificate_size: f64,
+    memory_writes: f64,
+    code_writes: f64,
 }
 
 impl CfgFacts {
@@ -638,6 +663,8 @@ impl CfgFacts {
             "file_size" => Some(self.file_size),
             "overlay_ratio" => Some(self.overlay_ratio),
             "certificate_size" => Some(self.certificate_size),
+            "memory_writes" => Some(self.memory_writes),
+            "code_writes" => Some(self.code_writes),
             _ => None,
         }
     }
@@ -711,6 +738,8 @@ fn cfg_facts(cfg: &Value) -> Option<CfgFacts> {
         file_size: number("file_size"),
         overlay_ratio: decimal("overlay_ratio"),
         certificate_size: number("certificate_size"),
+        memory_writes: number("memory_writes"),
+        code_writes: number("code_writes"),
     })
 }
 
@@ -1048,6 +1077,8 @@ mod cfg_tests {
             "file_size",
             "overlay_ratio",
             "certificate_size",
+            "memory_writes",
+            "code_writes",
         ];
         let ops = [">=", ">", "<=", "<", "=="];
         let statuses = ["experimental", "test", "stable", "deprecated"];
@@ -1069,7 +1100,7 @@ mod cfg_tests {
                 assert!(ops.contains(&clause.op.as_str()), "{}: op {}", rule.id, clause.op);
             }
         }
-        assert_eq!(cfg_rules().len(), 14);
+        assert_eq!(cfg_rules().len(), 16);
     }
 
     #[test]
@@ -1175,6 +1206,28 @@ mod cfg_tests {
     }
 
     #[test]
+    fn memory_rules_require_executable_section_writes() {
+        let clean = json!({
+            "available": true,
+            "instructions": 2000,
+            "memory_writes": 400,
+            "code_writes": 0,
+        });
+        assert!(cfg_detection(&clean, "clean.exe").findings.is_empty());
+
+        let modifying = json!({
+            "available": true,
+            "instructions": 2000,
+            "memory_writes": 30,
+            "code_writes": 6,
+        });
+        assert!(cfg_detection(&modifying, "packed.exe")
+            .findings
+            .iter()
+            .any(|finding| finding["rule_id"] == "mem/self-modifying"));
+    }
+
+    #[test]
     fn unknown_fields_and_operators_never_match() {
         let cfg = json!({
             "available": true,
@@ -1198,6 +1251,29 @@ mod cfg_tests {
         };
         assert!(!clause_matches(&bad_op, facts));
     }
+}
+
+fn parse_memory(path: &Path) -> (u64, u64) {
+    let Ok(file) = std::fs::File::open(path) else {
+        return (0, 0);
+    };
+    let write = Regex::new(
+        r"mem_trace:.*op = write.*name = '([^']*)'",
+    )
+    .expect("static memory regex");
+    let mut writes = 0u64;
+    let mut code_writes = 0u64;
+    for line in BufReader::new(file).lines().map_while(Result::ok) {
+        let Some(caps) = write.captures(&line) else {
+            continue;
+        };
+        writes += 1;
+        let name = caps.get(1).map(|m| m.as_str()).unwrap_or("").to_ascii_lowercase();
+        if name.contains(".text") || name.ends_with("text") || name.contains("code") {
+            code_writes += 1;
+        }
+    }
+    (writes, code_writes)
 }
 
 fn parse_explore(path: &Path) -> Value {

@@ -274,5 +274,42 @@
       { "field": "imports", "op": "<=", "value": 4 },
       { "field": "file_size", "op": ">=", "value": 10000 }
     ]
+  },
+  {
+    "id": "mem/code-write",
+    "version": 1,
+    "status": "test",
+    "severity": "medium",
+    "score": 0.60,
+    "family": "mem_code_write",
+    "telemetry": "cfg",
+    "description": "The emulated program wrote into an executable code section; this is self-modifying or unpacking behavior.",
+    "falsepositives": [
+      "JIT engines",
+      "Runtime patching"
+    ],
+    "match": [
+      { "field": "code_writes", "op": ">=", "value": 2 },
+      { "field": "instructions", "op": ">=", "value": 500 }
+    ]
+  },
+  {
+    "id": "mem/self-modifying",
+    "version": 1,
+    "status": "test",
+    "severity": "high",
+    "score": 0.66,
+    "family": "mem_self_modifying",
+    "telemetry": "cfg",
+    "description": "Repeated writes into an executable section during a non-trivial trace.",
+    "falsepositives": [
+      "JIT compilers",
+      "Managed runtimes"
+    ],
+    "match": [
+      { "field": "code_writes", "op": ">=", "value": 5 },
+      { "field": "memory_writes", "op": ">=", "value": 20 },
+      { "field": "instructions", "op": ">=", "value": 1000 }
+    ]
   }
 ]
