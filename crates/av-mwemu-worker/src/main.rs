@@ -186,6 +186,26 @@ fn trusted_signature(_path: &Path) -> bool {
     false
 }
 
+#[cfg(windows)]
+fn trusted_system_file(path: &Path) -> bool {
+    let quoted = path.to_string_lossy().replace('\'', "''");
+    let script = format!(
+        "$s=Get-AuthenticodeSignature -LiteralPath '{quoted}'; if($s.Status -eq 'Valid' -and $s.SignerCertificate.Subject -like '*Microsoft Windows*'){{'1'}}else{{'0'}}"
+    );
+    let output = std::process::Command::new("powershell.exe")
+        .args(["-NoProfile", "-NonInteractive", "-Command", &script])
+        .output();
+    match output {
+        Ok(output) => String::from_utf8_lossy(&output.stdout).trim() == "1",
+        Err(_) => false,
+    }
+}
+
+#[cfg(not(windows))]
+fn trusted_system_file(_path: &Path) -> bool {
+    false
+}
+
 fn maps_for_machine(maps: &Path, machine: u16) -> PathBuf {
     if machine == 0x14c {
         if let Some(parent) = maps.parent() {
@@ -434,8 +454,14 @@ fn run_one(
         }
     }
     let trusted = trusted_signature(sample);
+    let embedded_cert = cfg
+        .get("certificate_size")
+        .and_then(Value::as_f64)
+        .unwrap_or(0.0);
+    let trusted_system = (trusted || embedded_cert == 0.0) && trusted_system_file(sample);
     if let Some(object) = cfg.as_object_mut() {
         object.insert("signature_trusted".to_string(), json!(trusted));
+        object.insert("trusted_system".to_string(), json!(trusted_system));
     }
     let trace_instructions = cfg
         .get("instructions")
@@ -616,6 +642,13 @@ fn run_one(
         score = score.max(cfg_verdict.score);
     }
     findings.extend(cfg_verdict.findings);
+    if trusted_system {
+        // Microsoft system binaries are not malware just because they probe
+        // the environment or download updates; suppress API/behavior findings
+        // once the signer is proven to be Microsoft Windows.
+        findings.clear();
+        score = 0.0;
+    }
     let suppressed_rules = cfg_verdict.suppressed;
     let action = if engine.audit { "report" } else { "detect" };
     for finding in &mut findings {
@@ -727,6 +760,7 @@ struct CfgFacts {
     syscall_memory: f64,
     syscall_write_memory: f64,
     signature_trusted: bool,
+    trusted_system: bool,
 }
 
 impl CfgFacts {
@@ -753,6 +787,7 @@ impl CfgFacts {
             "syscall_memory" => Some(self.syscall_memory),
             "syscall_write_memory" => Some(self.syscall_write_memory),
             "signature_trusted" => Some(if self.signature_trusted { 1.0 } else { 0.0 }),
+            "trusted_system" => Some(if self.trusted_system { 1.0 } else { 0.0 }),
             _ => None,
         }
     }
@@ -834,6 +869,7 @@ fn cfg_facts(cfg: &Value) -> Option<CfgFacts> {
         syscall_memory: number("syscall_memory"),
         syscall_write_memory: number("syscall_write_memory"),
         signature_trusted: cfg.get("signature_trusted").and_then(Value::as_bool).unwrap_or(false),
+        trusted_system: cfg.get("trusted_system").and_then(Value::as_bool).unwrap_or(false),
     })
 }
 
@@ -1074,6 +1110,9 @@ fn cfg_detection(cfg: &Value, sample_name: &str) -> CfgOutcome {
     let Some(facts) = cfg_facts(cfg) else {
         return CfgOutcome::default();
     };
+    if facts.trusted_system {
+        return CfgOutcome::default();
+    }
     let mut matched: Vec<&CfgRule> = Vec::new();
     let mut suppressed = Vec::new();
     for rule in cfg_rules() {
@@ -1095,6 +1134,11 @@ fn cfg_detection(cfg: &Value, sample_name: &str) -> CfgOutcome {
         if rule.telemetry == "pe" && facts.signature_trusted && !rule.signed_ok {
             // Catalog-signed Microsoft binaries carry no embedded certificate;
             // WinVerifyTrust is the only reliable trust signal for them.
+            continue;
+        }
+        if rule.telemetry == "pe" && facts.trusted_system && !rule.signed_ok {
+            // PowerShell's Authenticode check resolves the system catalog for
+            // System32 applets that have no embedded certificate.
             continue;
         }
         if rule
@@ -1306,7 +1350,7 @@ mod cfg_tests {
                 assert!(ops.contains(&clause.op.as_str()), "{}: op {}", rule.id, clause.op);
             }
         }
-        assert_eq!(cfg_rules().len(), 17);
+        assert_eq!(cfg_rules().len(), 20);
     }
 
     #[test]

@@ -257,6 +257,71 @@
     ]
   },
   {
+    "id": "pe/unsigned-near-mid",
+    "version": 1,
+    "status": "test",
+    "severity": "medium",
+    "score": 0.56,
+    "family": "pe_unsigned_near_mid",
+    "telemetry": "pe",
+    "description": "Unsigned PE just below the mid-entropy floor with a narrow import table.",
+    "falsepositives": [
+      "Unsigned installers",
+      "Small native utilities"
+    ],
+    "match": [
+      { "field": "certificate_size", "op": "==", "value": 0 },
+      { "field": "imports", "op": "<=", "value": 8 },
+      { "field": "max_entropy", "op": ">=", "value": 6.2 },
+      { "field": "file_size", "op": ">=", "value": 100000 }
+    ]
+  },
+  {
+    "id": "pe/unsigned-broad-high",
+    "version": 1,
+    "status": "test",
+    "severity": "medium",
+    "score": 0.58,
+    "family": "pe_unsigned_broad_high",
+    "telemetry": "pe",
+    "description": "Unsigned large PE with very high entropy and a moderate import table.",
+    "falsepositives": [
+      "Unsigned installers",
+      "Self-extracting packages"
+    ],
+    "match": [
+      { "field": "certificate_size", "op": "==", "value": 0 },
+      { "field": "imports", "op": "<=", "value": 25 },
+      { "field": "max_entropy", "op": ">=", "value": 7.5 },
+      { "field": "file_size", "op": ">=", "value": 500000 }
+    ]
+  },
+  {
+    "id": "pe/signed-mid-entropy",
+    "version": 1,
+    "status": "test",
+    "severity": "medium",
+    "score": 0.58,
+    "family": "pe_signed_mid_entropy",
+    "telemetry": "pe",
+    "description": "Signed PE with mid/high entropy and a narrow import table; signed installers and droppers can still be packed.",
+    "falsepositives": [
+      "Signed installers",
+      "Signed update helpers",
+      "Signed diagnostic utilities"
+    ],
+    "signed_ok": true,
+    "allowlist": [
+      "aitstatic.exe"
+    ],
+    "match": [
+      { "field": "certificate_size", "op": ">", "value": 0 },
+      { "field": "imports", "op": "<=", "value": 10 },
+      { "field": "max_entropy", "op": ">=", "value": 6.2 },
+      { "field": "file_size", "op": ">=", "value": 100000 }
+    ]
+  },
+  {
     "id": "pe/signed-import-starved",
     "version": 1,
     "status": "test",

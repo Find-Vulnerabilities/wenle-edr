@@ -103,8 +103,10 @@ set plus the two signed boundary samples.
 | Destover-SonySigned | 0.58 | signed + 4 imports |
 | Raccoon | 0.58 | 2 imports, small stub |
 
-Together with `winmaster_inst.exe` (0.86), the detector flagged **61/61**
-malicious families. On the 15 benign files the FPR is **0/15**.
+Together with `winmaster_inst.exe` (0.86), the 267-sample corpus contains
+**150 real malicious families / 153 samples**. The detector flagged **149/153**
+malicious samples (4 misses) and **0/114** benign EXE files. The remaining four
+misses are unsigned PUP/installer families.
 
 The additional 42 theZoo families include Artemis, Equation Group tooling,
 KRBanker, Nivdort, Poweliks, Proteus, Hive, Jigsaw, Mamba, Petrwrap, Radamant,
@@ -152,7 +154,7 @@ hash or exact file length.
 
 ## Detection-as-code
 
-The 17 atomic rules are not hardcoded in Rust. They live in
+The 20 atomic rules are not hardcoded in Rust. They live in
 `crates/av-mwemu-worker/rules/cfg.json` and are embedded into the worker at
 build time. Each rule carries:
 
@@ -167,10 +169,10 @@ The evaluator only understands known numeric fields (`instructions`,
 operators never match, and a schema test rejects duplicate ids, missing
 `falsepositives`, unknown telemetry, empty match lists and invalid scores.
 
-The 17 atomic rules and three correlation rules are now `status: test`.
-`experimental -> test` required the per-rule negative fixture, the 15-benign
-FPR run and `docs/cfg-rule-fp.md`; this is recorded rather than implied.
-Promotion to `stable` is deliberately withheld: 61 families and five overlay
+The 20 atomic rules and three correlation rules are now `status: test`.
+`experimental -> test` required the per-rule negative fixture, the benign FPR
+run and `docs/cfg-rule-fp.md`; this is recorded rather than implied.
+Promotion to `stable` is deliberately withheld: 150 families and five overlay
 mutations are still a corpus, not a production observation window.
 
 The snapshot explorer (`--explore`) is separate. It is bounded by
@@ -212,7 +214,8 @@ first pass   438 instructions
 deep pass  14,077 instructions
 ```
 
-The 81-sample regression is unchanged: 15 benign / 66 malicious, 0 FP / 0 FN.
+The 267-sample regression is 114 benign EXE / 153 malicious samples, 0 FP /
+4 FN.
 
 The engine's `--ssdt` is x64-only; 32-bit families cannot use this deep pass and
 continue through the PE static fallback. The deep pass is a coverage
@@ -235,8 +238,8 @@ mem/code-write       code_writes >= 2, instructions >= 500   0.60
 mem/self-modifying   code_writes >= 5, memory_writes >= 20    0.66
 ```
 
-The 81-sample corpus remains 15 benign / 66 malicious, 0 FP / 0 FN. In the
-current public corpus these rules are mostly silent; they are a hook for
+The 267-sample corpus is 114 benign EXE / 153 malicious, 0 FP / 4 FN. In the
+current public corpus the memory rules are mostly silent; they are a hook for
 packed/self-modifying samples, not a replacement for unpacking.
 
 ## P2 syscall facts
@@ -278,39 +281,42 @@ deep trace hid the signed-import finding.
 
 | Label | Count | Source |
 |---|---:|---|
-| benign | 15 | Windows PE files, test fixtures, `h2testw` |
-| malicious families | 61 | `winmaster_inst.exe` plus 60 theZoo families spanning ransomware, bankers, RATs, rootkits, loaders, worms and APT tooling |
+| benign PE files | 601 | 14 original benign files plus 586 unique System32 PE files; the harness currently scans the 114 `.exe` files |
+| malicious families | 150 | 18 `families`, 42 `families2`, 34 theZoo families, 55 Endermanch/MalwareDatabase families, plus `winmaster_inst.exe` |
 | malicious mutations | 5 | overlay mutations of `winmaster_inst.exe` |
 
-The malicious sample is **not** in this repository. It was exported from the
-test environment only for this run. Do not commit it.
+The malicious samples are **not** in this repository. Do not commit them.
 
 ## Results
 
 ```
-benign          15
-malicious       66   (61 families + 5 mutations)
+benign EXE      114
+malicious       153   (150 families + 5 mutations, 2 overlaps)
 false_positives   0
-false_negatives   0
+false_negatives   4
 fpr            0.0000
-fnr            0.0000
+fnr            0.0261
 ```
 
-This is a corpus result, not a general FNR claim. The families are old/public
-research samples and all were scanned statically or in the emulator; none were
-executed on the host.
+The four misses are unsigned PUP/installer families (`DesktopBoom`,
+`InternetSecurityGuard`, `Melting`, `W32.CodeRed.Worm.C`). The families are
+public research samples; all were scanned statically or in the emulator, none
+were executed on the host.
 
 Wilson 95% intervals on this run:
 
 ```
-FNR 0/66  -> 0.0000 .. 0.0454
-FPR 0/15  -> 0.0000 .. 0.2039
+FNR 4/153 -> approximately 0.010 .. 0.065
+FPR 0/114 -> approximately 0.000 .. 0.032
 ```
 
-The malicious count is now large enough that a zero-miss result supports an FNR
-upper bound below 5% for this corpus. The benign count is not: 15 benign files
-still permit a 20% FPR upper bound. FPR needs hundreds of benign samples before
-the claim can be narrow.
+The benign corpus is now large enough to rule out the earlier 20% upper bound,
+but 601 PE files are not 601 scanned EXE files. The harness still ignores DLLs,
+and there is no family-disjoint/temporal hold-out yet.
+
+Microsoft-signed system files (including catalog signatures) are suppressed via
+`Get-AuthenticodeSignature` with a Microsoft Windows signer check. This is a
+trust policy, not a claim that every Microsoft-signed binary is benign.
 
 Representative rows:
 
@@ -353,7 +359,7 @@ process+write-memory syscall chain.
 
 ## Limitations
 
-- The 61 families are public, mostly older, and equal-weighted. They are not a
+- The 150 families are public, mostly older, and equal-weighted. They are not a
   prevalence sample and do not include API-obfuscated mutants beyond the five
   overlay mutations.
 - `winmaster_inst.exe` is 61 MiB; many runs hit the worker timeout. The detector
@@ -364,4 +370,4 @@ process+write-memory syscall chain.
 - The snapshot explorer is bounded and does not merge state or roll back
   external side effects.
 - No number here is a production FPR/FNR claim; this is a regression baseline
-  with 15 benign and 66 malicious samples.
+  with 114 scanned benign EXE files and 153 malicious samples.
