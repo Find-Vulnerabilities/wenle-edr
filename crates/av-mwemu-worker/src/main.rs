@@ -291,8 +291,7 @@ fn run_one(
     }
     command.arg("-f").arg(sample);
     if !engine.explore {
-        command
-            .arg("--api-mode").arg("simulate-success");
+        command.arg("--api-mode").arg("simulate-success");
         if engine.deep {
             command.arg("--ssdt");
         } else {
