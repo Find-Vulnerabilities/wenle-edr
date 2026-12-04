@@ -355,6 +355,33 @@ static fallback, signed-binary exclusion, the h2testw/CryptoLocker entropy
 boundary, memory code-write rules, event-derived object facts and the
 process+write-memory syscall chain.
 
+## P4 anti-emulation additions
+
+- `GetTickCount`/`GetTickCount64` use the real 64 Hz cadence with
+  `--realistic-tick`.
+- `RDTSC`/`RDTSCP` return a deterministic virtual TSC with a plausible boot
+  base and a fixed cycles-per-instruction ratio instead of the host wall clock.
+- CPUID leaf `0x40000000` returns zero (no hypervisor vendor) instead of
+  stopping execution on the anti-VM probe.
+
+These are environment-realism improvements, not a complete anti-VM/anti-debug
+implementation.
+
+## Held-out check
+
+After the rule set was frozen, 20 new MalwareDatabase families were fetched
+into a separate `holdout` directory and scanned without tuning:
+
+```
+holdout        20
+flagged        18
+missed          2   FakeActivation, RegistrySmart
+holdout FNR   0.10
+```
+
+This is a post-freeze hold-out, not a prevalence sample. The two misses were
+recorded and left untuned so the split stays honest.
+
 ## Limitations
 
 - The 150 families are public, mostly older, and equal-weighted. They are not a
