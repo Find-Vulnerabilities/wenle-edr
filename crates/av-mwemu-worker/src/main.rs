@@ -555,6 +555,7 @@ fn run_one(
         "detection_mode": if engine.audit { "audit" } else { "enforce" },
         "enforced": !engine.audit,
         "suppressed_rules": suppressed_rules,
+        "objects": object_facts(&events),
         "decisive": decisive,
         "unpacked": [],
         "events": events.len(),
@@ -876,6 +877,62 @@ struct CfgOutcome {
 
 /// Evaluate every rule against the trace facts. A finding keeps the rule's
 /// metadata so a reviewer can explain, suppress or deprecate it individually.
+fn object_facts(events: &[Value]) -> Value {
+    let mut file = 0u64;
+    let mut registry = 0u64;
+    let mut network = 0u64;
+    let mut process = 0u64;
+    let mut memory = 0u64;
+    for event in events {
+        let Some(name) = event.get("api_name").and_then(Value::as_str) else {
+            continue;
+        };
+        let name = name.to_ascii_lowercase();
+        if name.contains("reg") || name.contains("ntopenkey") || name.contains("ntsetvalue") {
+            registry += 1;
+        } else if name.contains("createfile")
+            || name.contains("writefile")
+            || name.contains("readfile")
+            || name.contains("deletefile")
+            || name.contains("movefile")
+            || name.contains("copyfile")
+            || name.contains("setfile")
+        {
+            file += 1;
+        } else if name.contains("socket")
+            || name.contains("connect")
+            || name.contains("send")
+            || name.contains("recv")
+            || name.contains("internet")
+            || name.contains("urldownload")
+            || name.contains("http")
+        {
+            network += 1;
+        } else if name.contains("createprocess")
+            || name.contains("shellexecute")
+            || name.contains("winexec")
+            || name.contains("openprocess")
+            || name.contains("createthread")
+        {
+            process += 1;
+        } else if name.contains("virtualalloc")
+            || name.contains("virtualprotect")
+            || name.contains("writeprocessmemory")
+            || name.contains("ntmapviewofsection")
+        {
+            memory += 1;
+        }
+    }
+    json!({
+        "file": file,
+        "registry": registry,
+        "network": network,
+        "process": process,
+        "memory": memory,
+        "source": "event-derived",
+    })
+}
+
 fn cfg_detection(cfg: &Value, sample_name: &str) -> CfgOutcome {
     let Some(facts) = cfg_facts(cfg) else {
         return CfgOutcome::default();
@@ -1225,6 +1282,24 @@ mod cfg_tests {
             .findings
             .iter()
             .any(|finding| finding["rule_id"] == "mem/self-modifying"));
+    }
+
+    #[test]
+    fn object_facts_classify_events_without_object_names() {
+        let events = vec![
+            json!({"api_name": "kernel32.CreateFileW"}),
+            json!({"api_name": "advapi32.RegSetValueExW"}),
+            json!({"api_name": "ws2_32.connect"}),
+            json!({"api_name": "kernel32.CreateProcessW"}),
+            json!({"api_name": "kernel32.VirtualAlloc"}),
+        ];
+        let facts = object_facts(&events);
+        assert_eq!(facts["file"], 1);
+        assert_eq!(facts["registry"], 1);
+        assert_eq!(facts["network"], 1);
+        assert_eq!(facts["process"], 1);
+        assert_eq!(facts["memory"], 1);
+        assert_eq!(facts["source"], "event-derived");
     }
 
     #[test]
