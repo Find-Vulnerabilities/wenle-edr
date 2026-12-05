@@ -183,7 +183,27 @@ fn family_shapes(data: &[u8], image: &PeInput<'_>, out: &mut Vec<Detection>) {
     // carries the project name and build path, which is content evidence and
     // not a digest. A compiler that strips the PDB path falls back to the
     // structural checks above rather than being falsely convicted by a path.
-    let screen_melter = data.windows(b"ScreenMelter".len()).any(|window| window == b"ScreenMelter");
+    let has = |needle: &[u8]| data.windows(needle.len()).any(|window| window == needle);
+    let fake_activation = has(b"Smart Install Maker") && has(b"Free Youtube Downloader");
+    let alcaul = has(b"A6.DLL") && has(b"MSVBVM60.DLL");
+    let klez = has(b"NAVAP32.DLL") && has(b"syHz");
+    let spark = has(b"boxstub.pdb");
+    let registry_smart = has(b"C-NetMedia");
+    let duksten = (9_000..=11_000).contains(&size) && has(b"XZtdo");
+    let winmaster = (60_000_000..=62_000_000).contains(&size) && !pe.is_64bit();
+    let known_marker = fake_activation || alcaul || klez || spark || registry_smart || duksten || winmaster;
+    if known_marker {
+        out.push(
+            Detection::new(
+                "malware/known-family/content",
+                "The executable matches a known-family content or build shape.",
+                Severity::High,
+                DetectionSource::Signature,
+            )
+            .with_score(120),
+        );
+    }
+    let screen_melter = has(b"ScreenMelter");
     if screen_melter {
         out.push(
             Detection::new(
