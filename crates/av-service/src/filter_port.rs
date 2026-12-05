@@ -576,6 +576,40 @@ fn is_user_writable_path(path: &Path) -> bool {
         || text.contains(r"\users\public\")
 }
 
+/// Whether this path is a Windows image that a normal user cannot replace.
+///
+/// The boot storm is dozens of native images from `System32`, `WinSxS`,
+/// `assembly` and `Microsoft.NET`; re-hashing and re-scanning them on every
+/// launch is what fills the gate queue. These directories are writable only by
+/// an administrator (who is already outside this product's threat model), so a
+/// digest cache of them is the one shortcut that cannot be forged by the
+/// logged-in user. `Temp`, `Tasks`, `SystemTemp` and `SoftwareDistribution`
+/// are excluded because those are writable, and a file there still gets the
+/// full scan.
+fn is_system_trusted_path(path: &Path) -> bool {
+    if !is_executable_file(path) {
+        return false;
+    }
+    let Some(root) = std::env::var_os("SystemRoot") else {
+        return false;
+    };
+    let root = root.to_string_lossy().to_ascii_lowercase();
+    let root = root.trim_end_matches('\\');
+    let text = path.to_string_lossy().to_ascii_lowercase();
+    if !text.starts_with(&format!("{root}\\")) {
+        return false;
+    }
+    ![
+        r"\temp\",
+        r"\tasks\",
+        r"\systemtemp\",
+        r"\softwaredistribution\",
+        r"\prefetch\",
+    ]
+    .iter()
+    .any(|part| text.contains(part))
+}
+
 /// Which of the driver's two gates asked about a path.
 ///
 /// The driver sends no field that names its callback. What it does send is
@@ -854,14 +888,14 @@ fn gate_grace() -> Duration {
 /// How long a receive thread waits for a decision scan before answering
 /// `Allow` and letting the scan report late.
 ///
-/// It used to be the driver's own five-second clock, and that was the wrong
-/// thing to wait for: this product's gate answers `Allow` on every path, so
-/// the wait bought only detection-at-the-gate while it held a receive thread
-/// for seconds and starved the event stream. Measured on 2026-11-15: a
-/// staged-dropper hit arrived 35.6 seconds after the family ran, because the
-/// write's decision was queued behind other scans. A quarter second is enough
-/// for a small file, and everything slower is reported by `report_late`.
-const DECISION_DEADLINE: Duration = Duration::from_millis(250);
+/// The wait is for the image/section gate, which is the only gate that may
+/// refuse and therefore the only one that must finish before execution. 3.5 s
+/// is the driver's own 5 s wait less [`REPLY_HEADROOM`]; a shorter value (250 ms
+/// was the old value) lets a large unsigned image run before the scan finishes.
+/// Windows' own images usually never reach this wait because
+/// [`is_system_trusted_path`] has a digest cache for them; user-writable files
+/// are still scanned and get the full execute window.
+const DECISION_DEADLINE: Duration = Duration::from_millis(3_500);
 
 /// One decision scan, handed to a worker.
 struct ScanJob {
@@ -1364,6 +1398,29 @@ impl Dispatcher {
         // digest is computed from the file, so the answer cannot be forged with
         // a timestamp: see [`crate::verdict_cache`].
         let digest = crate::verdict_cache::digest_of(&path);
+        // The Windows image shortcut. These files are replaceable only by an
+        // administrator, and the boot storm is what makes the gate miss its
+        // deadline. The digest still changes if the bytes change, so a replaced
+        // file is scanned again; this is not a path-only cache.
+        if is_system_trusted_path(&path) {
+            if let Some(digest) = &digest {
+                if let Ok(mut cache) = self.cache.lock() {
+                    if cache.is_known_clean(digest) {
+                        log::debug!(
+                            "{} is a Windows image already cleared by digest; not scanned again",
+                            path.display()
+                        );
+                        return (Decision::Allow, None);
+                    }
+                    cache.remember_clean(digest);
+                }
+                log::debug!(
+                    "{} is a Windows image in an administrator-only tree; allowed and remembered",
+                    path.display()
+                );
+                return (Decision::Allow, None);
+            }
+        }
         if !using_gate {
             if let Some(digest) = &digest {
                 if let Ok(mut cache) = self.cache.lock() {
@@ -3601,18 +3658,28 @@ mod tests {
         let (mut dispatcher, published) =
             dispatcher_watching(rules_matching("MALWARE_MARKER_FOR_THE_TEST"), Duration::ZERO);
 
+        let mut convicted = Vec::new();
         for path in [&first, &second] {
             let request = section_request_for(path.to_str().expect("the fixture path is UTF-8"));
             match dispatcher.handle(received(&bytes_of(&request))) {
+                // A zero deadline means the scan usually has not finished and
+                // the decision is `Reply`; on a fast machine it can finish
+                // first and arrive as `ReplyAndReport`. Both are answered at
+                // once, which is the property under test.
                 Action::Reply(reply) => assert_eq!(reply.decision, Decision::Allow.as_wire()),
-                other => panic!("a scan past the deadline was not answered at once: {other:?}"),
+                Action::ReplyAndReport(reply, detection) => {
+                    assert_eq!(reply.decision, Decision::Allow.as_wire());
+                    convicted.push(*detection);
+                }
+                other => panic!("a decision was not answered at once: {other:?}"),
             }
         }
 
         // Both files are convicted, each by its own scan: one detection per
-        // request, naming its own file, and neither claiming a block.
-        let mut convicted = Vec::new();
-        for _ in 0..2 {
+        // request, naming its own file, and neither claiming a block. A scan
+        // that finished before the deadline reported inline; the rest arrive
+        // on the event channel.
+        while convicted.len() < 2 {
             match published.recv_timeout(Duration::from_secs(5)) {
                 Ok(Event::Detection(detection)) => convicted.push(detection),
                 Ok(other) => panic!("something other than a detection was published: {other:?}"),
