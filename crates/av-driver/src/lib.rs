@@ -2209,6 +2209,16 @@ unsafe extern "system" fn section_pre_operation(
                 unsafe { refuse(data, STATUS_INSUFFICIENT_RESOURCES) };
                 return FLT_PREOP_COMPLETE;
             }
+            // Fast path. Windows and this product's own image paths are not
+            // user-writable drop locations; asking the service about every
+            // ntdll/kernel32 section is what starved the service at boot and
+            // made even `wenle --version` wait in the loader. User-writable
+            // paths (Downloads, Temp, Desktop, other ProgramData trees) still
+            // go through `decide` and the service.
+            if units > 0 && is_fast_allow_image(&blocked_path[..units]) {
+                bump(C_ALLOWED);
+                return FLT_PREOP_SUCCESS_NO_CALLBACK;
+            }
         }
     }
     if !unsafe { section_is_an_execution(data) } {
@@ -3009,6 +3019,24 @@ fn contains_ascii_ci(path: &[u16], needle: &str) -> bool {
             unit <= 0x7f && (unit as u8).to_ascii_lowercase() == *expected
         })
     })
+}
+
+/// Image paths that are not user-writable drop locations.
+///
+/// These are the loader's own image paths and this product's installation.
+/// The section gate still refuses a protected-original write above; this is
+/// only the "is it worth asking the service about this execution" filter.
+fn is_fast_allow_image(path: &[u16]) -> bool {
+    const PREFIXES: [&str; 5] = [
+        r"\windows\",
+        r"\program files\",
+        r"\program files (x86)\",
+        r"\wenleav\",
+        r"\programdata\wenleav\",
+    ];
+    PREFIXES
+        .iter()
+        .any(|prefix| contains_ascii_ci(path, prefix))
 }
 
 // Kernel self-protection
