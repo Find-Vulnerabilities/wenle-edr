@@ -590,9 +590,12 @@ static GATE_DIRECTORY: GateDirectory = GateDirectory::new();
 /// owns and can change at any time. A driver that folded the two together would
 /// have to fail the load over a policy choice, or ignore the policy.
 ///
-/// False until a service asks. A machine running the driver with no service is a
-/// machine where the thing being protected is not running either.
-static HANDLES_PROTECTED: AtomicBool = AtomicBool::new(false);
+/// True from load, not from the first service message. The service takes a
+/// measurable time to start and send `CONFIG_PROTECT_HANDLES`; a Task Manager
+/// already running can open the service during that window and keep a suspend
+/// handle the later policy cannot revoke. Protecting from load closes that race.
+/// The service may still set the flag true; nothing can set it false.
+static HANDLES_PROTECTED: AtomicBool = AtomicBool::new(true);
 
 // The counters, one index each. `DriverStats`'s field order is this order,
 // which is what makes `stats()` a straight read rather than a mapping that
