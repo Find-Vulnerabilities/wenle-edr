@@ -2198,6 +2198,15 @@ unsafe extern "system" fn section_pre_operation(
         // SAFETY: as in `create_pre_operation`; a section acquire is at
         // PASSIVE_LEVEL, which the name query requires.
         if let Some(units) = unsafe { operation_file_dos_path(data, &mut blocked_path) } {
+            // Fast path, before the protected-original refusal. A service or
+            // CLI image is itself in that protected set; refusing its own
+            // executable section is what returned 7000 Access denied at boot.
+            // Windows and the product's own image paths are not user-writable
+            // drop locations, so they do not ask the cold service either.
+            if units > 0 && is_fast_allow_image(&blocked_path[..units]) {
+                bump(C_ALLOWED);
+                return FLT_PREOP_SUCCESS_NO_CALLBACK;
+            }
             if units > 0 && is_protected_original(&blocked_path[..units]) {
                 bump(C_BLOCKED_WRITES);
                 unsafe { refuse(data, STATUS_INSUFFICIENT_RESOURCES) };
@@ -2208,16 +2217,6 @@ unsafe extern "system" fn section_pre_operation(
                 // A created section only accepts this status; see the arm below.
                 unsafe { refuse(data, STATUS_INSUFFICIENT_RESOURCES) };
                 return FLT_PREOP_COMPLETE;
-            }
-            // Fast path. Windows and this product's own image paths are not
-            // user-writable drop locations; asking the service about every
-            // ntdll/kernel32 section is what starved the service at boot and
-            // made even `wenle --version` wait in the loader. User-writable
-            // paths (Downloads, Temp, Desktop, other ProgramData trees) still
-            // go through `decide` and the service.
-            if units > 0 && is_fast_allow_image(&blocked_path[..units]) {
-                bump(C_ALLOWED);
-                return FLT_PREOP_SUCCESS_NO_CALLBACK;
             }
         }
     }
@@ -3027,12 +3026,11 @@ fn contains_ascii_ci(path: &[u16], needle: &str) -> bool {
 /// The section gate still refuses a protected-original write above; this is
 /// only the "is it worth asking the service about this execution" filter.
 fn is_fast_allow_image(path: &[u16]) -> bool {
-    const PREFIXES: [&str; 5] = [
+    const PREFIXES: [&str; 4] = [
         r"\windows\",
         r"\program files\",
         r"\program files (x86)\",
         r"\wenleav\",
-        r"\programdata\wenleav\",
     ];
     PREFIXES
         .iter()
@@ -3276,62 +3274,33 @@ unsafe fn protect_handle(
     if !caller_name.is_null() {
         let caller_field =
             unsafe { core::slice::from_raw_parts(caller_name, IMAGE_NAME_BYTES) };
-        if named_image(caller_field, b"services.exe") {
-            return OB_PREOP_SUCCESS;
-        }
-        // The watchdog runs `wenle.exe service ensure` as SYSTEM and needs to
-        // resume a service that Task Manager suspended. It gets exactly
-        // PROCESS_SUSPEND_RESUME; terminate and the injection rights stay
-        // stripped for this caller too. A normal administrator's `wenle.exe`
-        // has no SeTcbPrivilege and takes the ordinary strip below.
-        //
-        // SAFETY: `SE_EXPORTS` is the kernel's privilege table, initialised
-        // before any driver loads, and the callback is at PASSIVE_LEVEL.
-        let system = unsafe {
-            wdk_sys::ntddk::SeSinglePrivilegeCheck(
-                (*flt::SE_EXPORTS).SeTcbPrivilege,
-                USER_MODE,
-            )
-        };
-        if system != 0 && named_image(caller_field, b"wenle.exe") {
-            if info.Parameters.is_null() {
-                return OB_PREOP_SUCCESS;
-            }
-            // SAFETY: the same union arm as the strip below; this branch only
-            // reduces it, to the one right NtResumeProcess needs.
-            unsafe {
-                let create = &mut (*info.Parameters).CreateHandleInformation;
-                create.DesiredAccess &= 0x0000_0800;
-            }
+        // SCM supervision and this product's own processes are the only
+        // callers allowed any access. A product process needs to open the
+        // emulator/worker it launched; a normal administrator does not.
+        if named_image(caller_field, b"services.exe") || is_our_image(caller_field) {
             return OB_PREOP_SUCCESS;
         }
     }
 
-    // No SYSTEM exemption. Task Manager's forced-end path reaches the target
-    // through a SYSTEM broker (the WMI/SCM side of the shell) on this build;
-    // exempting SeTcbPrivilege therefore left exactly the path the user saw.
-    // The self-handle check above and the SCM gate are the only exemptions.
-    // need. A kernel attacker is outside every user-mode callback anyway.
-
+    // Everything else gets a zero-access handle. Removal-only callbacks cannot
+    // reject an open, but the object manager grants exactly the (empty) mask
+    // this returns, so OpenProcess succeeds with no rights and TerminateProcess,
+    // NtTerminateProcess, NtSuspendProcess and WMI's termination all fail with
+    // access denied. This is deliberately stronger than stripping individual
+    // rights: Task Manager's several paths (direct handle, WMI, suspend) all
+    // need at least one of them.
     if info.Parameters.is_null() {
         // Not a case the header allows for a handle create, and checked rather
         // than assumed because the alternative to a check here is a null
         // dereference in a pre-operation callback, which is a bugcheck.
         return OB_PREOP_SUCCESS;
     }
-
-    // The reduction itself, and it is the only write this callback makes.
     // SAFETY: `Parameters` points at the union the object manager filled in for
-    // this operation, the arm below is the one `Operation` selected above, and
-    // this callback is its only writer -- the object manager reads it after the
-    // callback returns and not during.
+    // this operation, and this callback is its only writer -- the object
+    // manager reads it after the callback returns and not during.
     unsafe {
         let create = &mut (*info.Parameters).CreateHandleInformation;
-        let asked_for = create.DesiredAccess;
-        create.DesiredAccess = match target {
-            Target::Process => strip_process(asked_for),
-            Target::Thread => strip_thread(asked_for),
-        };
+        create.DesiredAccess = 0;
     }
 
     OB_PREOP_SUCCESS
