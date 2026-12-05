@@ -335,6 +335,198 @@ fn run_queue(engine: &Engine, seconds: Option<u64>, once: bool) {
     }
 }
 
+/// Images that belong to the emulated Windows, not to the sample. Re-scanning
+/// them as "unpacked" would only re-ask a question the static engine has
+/// already answered.
+const SYSTEM_IMAGE_NAMES: &[&str] = &[
+    "ntdll", "kernel32", "kernelbase", "user32", "gdi32", "gdiplus", "advapi32",
+    "wininet", "winhttp", "shell32", "ole32", "oleaut32", "msvcrt", "ws2_32",
+    "iphlpapi", "crypt32", "uxtheme", "shlwapi", "msimg32", "comctl32", "comdlg32",
+    "setupapi", "version", "rpcrt4", "sechost", "bcrypt", "ncrypt", "psapi",
+];
+
+fn read_u16(bytes: &[u8], offset: usize) -> Option<u16> {
+    Some(u16::from_le_bytes(bytes.get(offset..offset + 2)?.try_into().ok()?))
+}
+
+fn read_u32(bytes: &[u8], offset: usize) -> Option<u32> {
+    Some(u32::from_le_bytes(bytes.get(offset..offset + 4)?.try_into().ok()?))
+}
+
+/// Recover one PE image from mwemu's per-map files.
+///
+/// `save_all` writes the header map as `<base>-<name>.pe.bin` and each section
+/// as `<base+VirtualAddress>-<name>.<section>.bin`. The static engine needs a
+/// contiguous PE, so this puts the headers and the section bytes back at their
+/// RVAs.
+fn reconstruct_pe(header_path: &Path, directory: &Path) -> Option<Vec<u8>> {
+    let file_name = header_path.file_name()?.to_str()?;
+    let base_text = file_name.split('-').next()?;
+    let base = u64::from_str_radix(base_text, 16).ok()?;
+    let headers = std::fs::read(header_path).ok()?;
+    if headers.len() < 0x40 || headers.get(0..2)? != b"MZ" {
+        return None;
+    }
+    let pe = read_u32(&headers, 0x3c)? as usize;
+    if pe + 24 > headers.len() || headers.get(pe..pe + 4)? != b"PE\0\0" {
+        return None;
+    }
+    let sections = read_u16(&headers, pe + 6)? as usize;
+    let optional_size = read_u16(&headers, pe + 20)? as usize;
+    let optional = pe + 24;
+    let magic = read_u16(&headers, optional)?;
+    let width = if magic == 0x20b { 16 } else { 8 };
+    let image_size = read_u32(&headers, optional + 56)? as usize;
+    if image_size < 0x200 || image_size > 512 * 1024 * 1024 {
+        return None;
+    }
+    let mut image = vec![0u8; image_size];
+    let copy = headers.len().min(image_size);
+    image[..copy].copy_from_slice(&headers[..copy]);
+
+    let table = optional + optional_size;
+    let mut copied_sections = 0usize;
+    for index in 0..sections {
+        let entry = table + index * 40;
+        if entry + 40 > headers.len() {
+            return None;
+        }
+        let name = String::from_utf8_lossy(&headers[entry..entry + 8])
+            .trim_end_matches('\0')
+            .to_string();
+        let va = read_u32(&headers, entry + 12)? as usize;
+        let raw_size = read_u32(&headers, entry + 16)? as usize;
+        if raw_size == 0 || va >= image_size {
+            continue;
+        }
+        let prefix = format!("{base:0width$x}", base = base + va as u64, width = width);
+        let suffix = format!(".{name}.bin");
+        let map_path = std::fs::read_dir(directory).ok()?.flatten().find_map(|entry| {
+            let path = entry.path();
+            let file = path.file_name()?.to_str()?;
+            (file.starts_with(&prefix) && file.contains(&suffix)).then_some(path)
+        })?;
+        let bytes = std::fs::read(map_path).ok()?;
+        let amount = raw_size.min(bytes.len()).min(image_size - va);
+        image[va..va + amount].copy_from_slice(&bytes[..amount]);
+        copied_sections += 1;
+    }
+    if copied_sections == 0 {
+        return None;
+    }
+    Some(image)
+}
+
+fn scan_cli() -> Option<PathBuf> {
+    [
+        PathBuf::from(r"C:\WenleAV\wenle.exe"),
+        PathBuf::from("wenle.exe"),
+    ]
+    .into_iter()
+    .find(|path| path.is_file())
+}
+
+fn scan_reconstructed(path: &Path, out: &Path) -> Option<Value> {
+    let cli = scan_cli()?;
+    let rules = if Path::new(r"C:\WenleAV\rules.avdb").is_file() {
+        PathBuf::from(r"C:\WenleAV\rules.avdb")
+    } else {
+        PathBuf::from(r"C:\ProgramData\WenleAV\db\rules.avdb")
+    };
+    if !rules.is_file() {
+        return None;
+    }
+    let state = out.join("unpacked-state");
+    let sandbox = out.join("unpacked-sandbox");
+    let _ = std::fs::create_dir_all(&state);
+    let _ = std::fs::create_dir_all(&sandbox);
+    let output = Command::new(cli)
+        .arg("--data-dir")
+        .arg(&state)
+        .arg("scan")
+        .arg(path)
+        .args(["--json", "--no-progress", "--no-trust", "--timeout", "15"])
+        .arg("--db")
+        .arg(rules)
+        .env("WENLE_SANDBOX_DIR", &sandbox)
+        .output()
+        .ok()?;
+    let value: Value = serde_json::from_slice(&output.stdout).ok()?;
+    let findings = value.get("findings")?.as_array()?;
+    let mut best = 0.0f64;
+    let mut malicious = false;
+    for finding in findings {
+        let verdict = finding
+            .get("assessment")
+            .and_then(|assessment| assessment.get("verdict"))
+            .and_then(Value::as_str)
+            .unwrap_or("");
+        let score = finding
+            .get("assessment")
+            .and_then(|assessment| assessment.get("score"))
+            .and_then(Value::as_f64)
+            .unwrap_or(0.0);
+        best = best.max(score);
+        malicious |= verdict == "malicious";
+    }
+    if !malicious {
+        return None;
+    }
+    Some(json!({
+        "file": path.display().to_string(),
+        "verdict": "malicious",
+        "score": best / 100.0,
+    }))
+}
+
+/// Recover executable images that exist only in the emulator's post-run memory.
+fn unpacked_images(dump: &Path, out: &Path, original_sha: &str) -> Vec<Value> {
+    let Some(entries) = std::fs::read_dir(dump).ok() else {
+        return Vec::new();
+    };
+    let target = out.join("unpacked");
+    let _ = std::fs::create_dir_all(&target);
+    let mut images = Vec::new();
+    for entry in entries.flatten() {
+        if images.len() >= 8 {
+            break;
+        }
+        let path = entry.path();
+        let Some(file) = path.file_name().and_then(|name| name.to_str()) else {
+            continue;
+        };
+        if !file.ends_with(".pe.bin") {
+            continue;
+        }
+        let lower = file.to_ascii_lowercase();
+        if SYSTEM_IMAGE_NAMES
+            .iter()
+            .any(|name| lower.contains(&format!("-{name}.")))
+        {
+            continue;
+        }
+        let Some(image) = reconstruct_pe(&path, dump) else {
+            continue;
+        };
+        let digest = hex::encode(Sha256::digest(&image));
+        if digest == original_sha {
+            continue;
+        }
+        let candidate = target.join(format!(
+            "{}.exe",
+            path.file_stem().unwrap_or_default().to_string_lossy()
+        ));
+        if std::fs::write(&candidate, &image).is_err() {
+            continue;
+        }
+        if let Some(finding) = scan_reconstructed(&candidate, out) {
+            images.push(finding);
+        }
+        let _ = std::fs::remove_file(&candidate);
+    }
+    images
+}
+
 fn run_one(
     sample: &Path,
     out: &Path,
@@ -414,6 +606,17 @@ fn run_one(
             command.arg("--registry").arg(registry);
         }
     }
+    let dump_dir = out.join("memdump");
+    if !engine.explore {
+        // Let the engine stop itself at the deadline so it can take the
+        // snapshot; killing the child loses every map. The wall clock below
+        // remains a safety net for an engine that ignores its own timeout.
+        command
+            .arg("--run-timeout")
+            .arg(seconds.to_string())
+            .arg("--dump-on-exit")
+            .arg(dump_dir.join("state.bin"));
+    }
     let stdout = std::fs::File::create(out.join("mwemu.out")).map_err(|error| error.to_string())?;
     let stderr = std::fs::File::create(out.join("mwemu.err")).map_err(|error| error.to_string())?;
     let started = Instant::now();
@@ -423,7 +626,7 @@ fn run_one(
         .stderr(Stdio::from(stderr))
         .spawn()
         .map_err(|error| format!("spawn: {error}"))?;
-    let deadline = started + Duration::from_secs(seconds);
+    let deadline = started + Duration::from_secs(seconds.saturating_add(8));
     let mut timed_out = false;
     loop {
         match child.try_wait().map_err(|error| error.to_string())? {
@@ -438,6 +641,9 @@ fn run_one(
         }
     }
     let elapsed = started.elapsed().as_secs_f64();
+    // The patched engine exits by itself at --run-timeout. That is a timeout
+    // for reporting purposes even though the process was not killed.
+    let timed_out = timed_out || elapsed + 0.25 >= seconds as f64;
     let parsed = parse_trace(&log_path);
     let mut cfg = parse_cfg(&trace_path);
     if let Some(static_facts) = static_pe_facts(&raw) {
@@ -652,6 +858,24 @@ fn run_one(
             .filter_map(|finding| finding["confidence"].as_f64())
             .fold(0.0, f64::max);
     }
+    let unpacked = if engine.explore {
+        Vec::new()
+    } else {
+        unpacked_images(&dump_dir, out, &sha)
+    };
+    if !unpacked.is_empty() {
+        score = score.max(0.9);
+        findings.push(json!({
+            "family": "unpacked_static",
+            "rule_id": "sandbox/unpacked-static",
+            "confidence": 0.9,
+            "source": "unpacked-static",
+            "description": format!(
+                "{} image(s) recovered from emulator memory were malicious to the static engine",
+                unpacked.len()
+            ),
+        }));
+    }
     let suppressed_rules = cfg_verdict.suppressed;
     let action = if engine.audit { "report" } else { "detect" };
     for finding in &mut findings {
@@ -668,7 +892,7 @@ fn run_one(
         "objects": object_facts(&events),
         "syscalls": syscalls.clone(),
         "decisive": decisive,
-        "unpacked": [],
+        "unpacked": unpacked,
         "events": events.len(),
         "clock": {"virtual_ms": (elapsed * 1000.0) as u64, "skipped_sleeps": 0, "skipped_ms_total": 0},
         "report": out.join("report.json").display().to_string(),
