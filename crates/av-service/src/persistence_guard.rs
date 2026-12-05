@@ -27,7 +27,12 @@ use std::process::Command;
 use std::thread;
 use std::time::Duration;
 
-const TICK: Duration = Duration::from_millis(1500);
+// The audit exports several registry hives with reg.exe. At 1.5 s this
+// dominated boot CPU and starved the realtime scanner; a persistence rollback
+// does not need sub-second latency. Keep the first pass after boot clear, then
+// audit at a human-scale interval.
+const STARTUP_GRACE: Duration = Duration::from_secs(60);
+const TICK: Duration = Duration::from_secs(30);
 
 /// Where the guard keeps its baselines.
 fn state_dir() -> PathBuf {
@@ -418,12 +423,15 @@ pub fn start() -> thread::JoinHandle<()> {
         let tasks = task_files();
         let services = service_names();
         log::info!(
-            "persistence guard: baseline {} registry keys, {} startup files, {} tasks, {} services",
+            "persistence guard: baseline {} registry keys, {} startup files, {} tasks, {} services; next audit in {}s",
             keys.len(),
             startup.len(),
             tasks.len(),
-            services.len()
+            services.len(),
+            STARTUP_GRACE.as_secs()
         );
+        // Let the boot-time file/process scan drain before exporting hives.
+        thread::sleep(STARTUP_GRACE);
         loop {
             thread::sleep(TICK);
             audit_registry(&dir, &keys);
