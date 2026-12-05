@@ -335,6 +335,46 @@ fn task_files() -> BTreeSet<PathBuf> {
     out
 }
 
+/// The watchdog is the one task this product creates while it is running.
+/// `persistence_guard` must not delete it as attacker persistence. The name
+/// alone is not enough: the task file must still invoke this installation's
+/// `wenle.exe service ensure`, so a task that merely reuses the name is removed.
+const WATCHDOG_TASK: &str = "WenleAvWatchdog";
+
+fn is_watchdog_task_content(text: &str) -> bool {
+    let text = text.to_ascii_lowercase();
+    text.contains("wenle.exe") && text.contains("service ensure")
+}
+
+fn decode_task_text(bytes: &[u8]) -> String {
+    // Task Scheduler stores its XML as UTF-16LE with a BOM on most builds.
+    // Reading it as UTF-8 would fail and make the allowlist useless.
+    if bytes.len() >= 2 && bytes[0] == 0xFF && bytes[1] == 0xFE {
+        let units: Vec<u16> = bytes[2..]
+            .chunks_exact(2)
+            .map(|pair| u16::from_le_bytes([pair[0], pair[1]]))
+            .collect();
+        String::from_utf16_lossy(&units)
+    } else {
+        String::from_utf8_lossy(bytes).into_owned()
+    }
+}
+
+fn is_owned_watchdog(relative: &Path) -> bool {
+    let named = relative
+        .file_name()
+        .and_then(|name| name.to_str())
+        .map(|name| name.eq_ignore_ascii_case(WATCHDOG_TASK))
+        .unwrap_or(false);
+    if !named {
+        return false;
+    }
+    let path = Path::new(r"C:\Windows\System32\Tasks").join(relative);
+    std::fs::read(path)
+        .map(|bytes| is_watchdog_task_content(&decode_task_text(&bytes)))
+        .unwrap_or(false)
+}
+
 fn delete_task(relative: &Path) {
     let name = relative.to_string_lossy().replace('/', r"\");
     let schtasks = system32("schtasks.exe");
@@ -389,7 +429,7 @@ pub fn start() -> thread::JoinHandle<()> {
             audit_registry(&dir, &keys);
             audit_files(&dir, &startup, "startup item");
             for relative in task_files() {
-                if !tasks.contains(&relative) {
+                if !tasks.contains(&relative) && !is_owned_watchdog(&relative) {
                     delete_task(&relative);
                     let path = Path::new(r"C:\Windows\System32\Tasks").join(&relative);
                     let _ = std::fs::remove_file(path);
@@ -407,4 +447,30 @@ pub fn start() -> thread::JoinHandle<()> {
             }
         }
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{decode_task_text, is_watchdog_task_content};
+
+    #[test]
+    fn task_xml_utf16_and_utf8_are_both_decoded() {
+        let text = r#"<Command>C:\WenleAV\wenle.exe</Command><Arguments>service ensure</Arguments>"#;
+        let mut utf16 = vec![0xFF, 0xFE];
+        for unit in text.encode_utf16() {
+            utf16.extend_from_slice(&unit.to_le_bytes());
+        }
+        assert!(is_watchdog_task_content(&decode_task_text(&utf16)));
+        assert!(is_watchdog_task_content(text));
+    }
+
+    #[test]
+    fn watchdog_allowlist_requires_our_command() {
+        assert!(is_watchdog_task_content(
+            r#"<Command>C:\WenleAV\wenle.exe</Command><Arguments>service ensure</Arguments>"#
+        ));
+        assert!(!is_watchdog_task_content(
+            r#"<Command>C:\Windows\System32\cmd.exe</Command><Arguments>/c evil</Arguments>"#
+        ));
+    }
 }
