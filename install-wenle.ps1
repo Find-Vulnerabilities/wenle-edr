@@ -292,17 +292,23 @@ function Invoke-Install {
             }
         }
 
-        # Keep SERVICE_STOP away from every interactive/administrator token.
-        # SYSTEM keeps it for service maintenance. The numeric masks are used
-        # rather than the short SDDL letters: the letters are easy to get
-        # wrong, and a wrong one can either leave Stop allowed or lock the
-        # whole service object out of OpenService.
-        $serviceSddl = 'D:(A;;0x000F01FF;;;SY)(A;;0x000F01DF;;;BA)(A;;0x000200DD;;;IU)'
+        # Keep STOP, CHANGE_CONFIG, DELETE, WRITE_DAC and WRITE_OWNER away from
+        # interactive/administrator tokens. SYSTEM keeps full access for
+        # service maintenance. The numeric masks are used rather than short
+        # SDDL letters: the letters are easy to get wrong, and a wrong one can
+        # either leave Stop allowed or lock OpenService out.
+        #
+        # BA/IU keep QUERY_CONFIG, QUERY_STATUS, ENUMERATE_DEPENDENTS, START,
+        # INTERROGATE and READ_CONTROL. They lose STOP, CHANGE_CONFIG, DELETE,
+        # WRITE_DAC and WRITE_OWNER. This is still not a security boundary
+        # against an owner/SYSTEM/offline attacker: the service object owner is
+        # unchanged and Windows permits ownership takeover with restore rights.
+        $serviceSddl = 'D:(A;;0x000F01FF;;;SY)(A;;0x0002009D;;;BA)(A;;0x00020084;;;IU)'
         & sc.exe sdset WenleAvService $serviceSddl | Out-Null
         if ($LASTEXITCODE -ne 0) {
-            Write-Log 'could not apply the SERVICE_STOP protection' 'WARN'
+            Write-Log 'could not apply the hardened service DACL' 'WARN'
         } else {
-            Write-Log 'service STOP is denied to administrators and interactive users'
+            Write-Log 'service STOP/CHANGE_CONFIG/DELETE/WRITE_DAC/WRITE_OWNER denied to administrators and interactive users'
         }
 
         $driver = Get-Service -Name WenleAvFilter -ErrorAction SilentlyContinue
