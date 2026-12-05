@@ -284,6 +284,46 @@ fn ensure(context: &Context) -> Result<Exit> {
     }
 }
 
+/// Undo a suspend imposed on the service process by Task Manager.
+///
+/// The SCM can report `Running` for a process whose threads are all suspended,
+/// so the state machine above cannot be the only check. The watchdog runs this
+/// command as SYSTEM; the driver permits exactly that caller to hold
+/// `PROCESS_SUSPEND_RESUME`, and this call uses only that right. A normal
+/// administrator calling this command is still stripped and gets no resume.
+#[cfg(windows)]
+fn resume_suspended_service() {
+    let output = match std::process::Command::new("tasklist")
+        .args([
+            "/FI",
+            "IMAGENAME eq wenle-av-service.exe",
+            "/FO",
+            "CSV",
+            "/NH",
+        ])
+        .output()
+    {
+        Ok(output) => output,
+        Err(_) => return,
+    };
+    let text = String::from_utf8_lossy(&output.stdout);
+    for line in text.lines() {
+        let columns: Vec<&str> = line
+            .split(',')
+            .map(|column| column.trim().trim_matches('"'))
+            .collect();
+        if columns.len() < 2 || !columns[0].eq_ignore_ascii_case("wenle-av-service.exe") {
+            continue;
+        }
+        if let Ok(pid) = columns[1].parse::<u32>() {
+            let _ = av_guard::process::resume(pid);
+        }
+    }
+}
+
+#[cfg(not(windows))]
+fn resume_suspended_service() {}
+
 fn status(json: bool, globals: &Globals) -> Result<Exit> {
     let scm = install::state()?;
     let asked = ask_the_service();

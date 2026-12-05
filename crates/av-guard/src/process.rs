@@ -245,6 +245,12 @@ use std::fmt;
 use windows::Win32::Foundation::{CloseHandle, HANDLE};
 use windows::Win32::System::Threading::{GetCurrentProcessId, OpenProcess, PROCESS_ACCESS_RIGHTS};
 
+// Not exposed by the `windows` crate's Win32/WDK modules; ntdll exports it.
+#[link(name = "ntdll")]
+extern "system" {
+    fn NtResumeProcess(process: HANDLE) -> i32;
+}
+
 use crate::acl;
 
 /// `PROCESS_TERMINATE` — `TerminateProcess`.
@@ -840,6 +846,48 @@ const SET_SECURITY: u32 = WRITE_DAC | READ_CONTROL;
 pub fn current_pid() -> u32 {
     // SAFETY: takes no arguments and cannot fail.
     unsafe { GetCurrentProcessId() }
+}
+
+/// Resume every thread of `pid` that another process suspended.
+///
+/// This is the watchdog half of the service's protection: the driver strips
+/// `PROCESS_SUSPEND_RESUME` from ordinary callers, but a SYSTEM watchdog
+/// calling `wenle.exe` is allowed to hold exactly that right so it can undo a
+/// Task Manager suspend. It is deliberately separate from [`protect`]; it
+/// changes no permissions and does not terminate anything.
+pub fn resume(pid: u32) -> Result<(), String> {
+    // SAFETY: `OpenProcess` takes plain values and returns an owned handle.
+    let opened = unsafe {
+        OpenProcess(
+            PROCESS_ACCESS_RIGHTS(PROCESS_SUSPEND_RESUME),
+            false,
+            pid,
+        )
+    };
+    let handle = match opened {
+        Ok(handle) => handle,
+        Err(error) => {
+            let code = (error.code().0 as u32) & 0xFFFF;
+            return Err(format!(
+                "process {pid} could not be opened for resume (Win32 error {code})"
+            ));
+        }
+    };
+    // SAFETY: the handle is owned by this frame and closed below; the call has
+    // no buffer. `NTSTATUS` is checked before the handle is dropped.
+    let status = unsafe { NtResumeProcess(handle) };
+    // SAFETY: the handle came from `OpenProcess` above and is closed once.
+    unsafe {
+        let _ = CloseHandle(handle);
+    }
+    if status >= 0 {
+        Ok(())
+    } else {
+        Err(format!(
+            "process {pid} could not be resumed (NTSTATUS 0x{:08X})",
+            status as u32
+        ))
+    }
 }
 
 /// Open a process for the DACL work, with an error a user can act on.

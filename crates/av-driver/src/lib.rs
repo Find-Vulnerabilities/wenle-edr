@@ -590,12 +590,11 @@ static GATE_DIRECTORY: GateDirectory = GateDirectory::new();
 /// owns and can change at any time. A driver that folded the two together would
 /// have to fail the load over a policy choice, or ignore the policy.
 ///
-/// True from load, not from the first service message. The service takes a
-/// measurable time to start and send `CONFIG_PROTECT_HANDLES`; a Task Manager
-/// already running can open the service during that window and keep a suspend
-/// handle the later policy cannot revoke. Protecting from load closes that race.
-/// The service may still set the flag true; nothing can set it false.
-static HANDLES_PROTECTED: AtomicBool = AtomicBool::new(true);
+/// False until the service asks. Eager protection from load prevents the SCM
+/// from starting the service (Windows returns 7000 Access denied), so the flag
+/// has to follow the service's `CONFIG_PROTECT_HANDLES` message. The narrow
+/// `services.exe` gate above remains for the SCM's own supervision opens.
+static HANDLES_PROTECTED: AtomicBool = AtomicBool::new(false);
 
 // The counters, one index each. `DriverStats`'s field order is this order,
 // which is what makes `stats()` a straight read rather than a mapping that
@@ -3070,6 +3069,18 @@ enum Target {
     Thread,
 }
 
+/// Exact image-name comparison for the tiny set of kernel-adjacent callers
+/// (`services.exe`) that must be allowed through the handle strip.
+fn named_image(field: &[u8], name: &[u8]) -> bool {
+    let end = field
+        .iter()
+        .take(IMAGE_NAME_BYTES)
+        .position(|byte| *byte == 0)
+        .unwrap_or(IMAGE_NAME_BYTES.min(field.len()));
+    let held = &field[..end];
+    held.len() == name.len() && held.eq_ignore_ascii_case(name)
+}
+
 /// The object-manager pre-operation for handles to this product's processes.
 ///
 /// `unsafe extern "C"` rather than `extern "system"` because that is the type
@@ -3227,11 +3238,51 @@ unsafe fn protect_handle(
         return OB_PREOP_SUCCESS;
     }
 
+    // The SCM must be able to open and supervise the service while it starts.
+    // This is deliberately `services.exe`, not "SYSTEM": the Task Manager
+    // forced-end path uses a SYSTEM broker (WMI) and stays stripped. Without
+    // this narrow gate, eager protection from load leaves a freshly started
+    // service in StartPending because the SCM's own handle is stripped.
+    let caller = unsafe { wdk_sys::ntddk::IoGetCurrentProcess() };
+    let caller_name = unsafe { flt::PsGetProcessImageFileName(caller.cast::<c_void>()) };
+    if !caller_name.is_null() {
+        let caller_field =
+            unsafe { core::slice::from_raw_parts(caller_name, IMAGE_NAME_BYTES) };
+        if named_image(caller_field, b"services.exe") {
+            return OB_PREOP_SUCCESS;
+        }
+        // The watchdog runs `wenle.exe service ensure` as SYSTEM and needs to
+        // resume a service that Task Manager suspended. It gets exactly
+        // PROCESS_SUSPEND_RESUME; terminate and the injection rights stay
+        // stripped for this caller too. A normal administrator's `wenle.exe`
+        // has no SeTcbPrivilege and takes the ordinary strip below.
+        //
+        // SAFETY: `SE_EXPORTS` is the kernel's privilege table, initialised
+        // before any driver loads, and the callback is at PASSIVE_LEVEL.
+        let system = unsafe {
+            wdk_sys::ntddk::SeSinglePrivilegeCheck(
+                (*flt::SE_EXPORTS).SeTcbPrivilege,
+                USER_MODE,
+            )
+        };
+        if system != 0 && named_image(caller_field, b"wenle.exe") {
+            if info.Parameters.is_null() {
+                return OB_PREOP_SUCCESS;
+            }
+            // SAFETY: the same union arm as the strip below; this branch only
+            // reduces it, to the one right NtResumeProcess needs.
+            unsafe {
+                let create = &mut (*info.Parameters).CreateHandleInformation;
+                create.DesiredAccess &= 0x0000_0800;
+            }
+            return OB_PREOP_SUCCESS;
+        }
+    }
+
     // No SYSTEM exemption. Task Manager's forced-end path reaches the target
     // through a SYSTEM broker (the WMI/SCM side of the shell) on this build;
     // exempting SeTcbPrivilege therefore left exactly the path the user saw.
-    // The self-handle check above is the only exemption: a process may always
-    // open its own handles, which is what normal runtime and service control
+    // The self-handle check above and the SCM gate are the only exemptions.
     // need. A kernel attacker is outside every user-mode callback anyway.
 
     if info.Parameters.is_null() {

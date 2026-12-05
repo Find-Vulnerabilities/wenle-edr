@@ -28,9 +28,14 @@
 //! option name mean two different things in two different layers, which is how
 //! a file ends up unscanned by a user who believed otherwise.
 
+use std::collections::hash_map::DefaultHasher;
+use std::collections::HashSet;
+use std::fs::{File, OpenOptions};
+use std::hash::{Hash, Hasher};
+use std::io::{BufRead, BufReader, BufWriter, Write};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::Arc;
+use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 use anyhow::{Context as _, Result};
@@ -50,6 +55,74 @@ use crate::memory::{self, MemoryReport};
 use crate::output;
 use crate::progress::{human_bytes, human_count, Progress};
 use crate::walk::{self, WalkOptions};
+
+/// A resumable recursive scan's completed-file journal.
+///
+/// One file per root set, under the product's state directory. The journal is
+/// opened for append, each completed path is flushed immediately, and the file
+/// is removed only after the scan reaches its normal end. A killed scan leaves
+/// the journal behind; the next `wenle scan` over the same roots loads it and
+/// skips the files that already finished.
+struct Checkpoint {
+    journal: PathBuf,
+    completed: HashSet<PathBuf>,
+    writer: Mutex<BufWriter<File>>,
+}
+
+impl Checkpoint {
+    fn open(data_dir: &Path, roots: &[PathBuf], files: &[PathBuf]) -> Option<Self> {
+        if files.len() < 2 {
+            return None;
+        }
+        let mut hasher = DefaultHasher::new();
+        for root in roots {
+            root.hash(&mut hasher);
+        }
+        let dir = data_dir.join("scan-checkpoints");
+        std::fs::create_dir_all(&dir).ok()?;
+        let journal = dir.join(format!("{:016x}.paths", hasher.finish()));
+
+        let mut completed = HashSet::new();
+        if let Ok(file) = File::open(&journal) {
+            for line in BufReader::new(file).lines().map_while(Result::ok) {
+                if !line.is_empty() {
+                    completed.insert(PathBuf::from(line));
+                }
+            }
+        }
+
+        let file = OpenOptions::new()
+            .create(true)
+            .append(true)
+            .open(&journal)
+            .ok()?;
+        Some(Self {
+            journal,
+            completed,
+            writer: Mutex::new(BufWriter::new(file)),
+        })
+    }
+
+    fn keep_unfinished(&self, files: &[PathBuf]) -> Vec<PathBuf> {
+        files
+            .iter()
+            .filter(|path| !self.completed.contains(*path))
+            .cloned()
+            .collect()
+    }
+
+    fn note(&self, path: &Path) {
+        if let Ok(mut writer) = self.writer.lock() {
+            if writeln!(writer, "{}", path.display()).is_ok() {
+                let _ = writer.flush();
+            }
+        }
+    }
+
+    fn finish(&self) {
+        let _ = std::fs::remove_file(&self.journal);
+    }
+}
 
 /// What happened to one file, in the order the walk produced it.
 enum Outcome {
@@ -233,9 +306,12 @@ impl Coverage {
     /// The subtraction is not a formality: it is the whole point of the type.
     /// See the struct's documentation for why the walk's own totals cannot be
     /// printed as the scan's.
-    fn of(walked: &walk::WalkOutcome, declined: Declined) -> Self {
+    fn of(files: &[PathBuf], walked: &walk::WalkOutcome, declined: Declined) -> Self {
         Self {
-            scanned: walked.files.len().saturating_sub(declined.files()),
+            // `walked.files` is every file the walk found. A resumed run scans
+            // only the unfinished subset, so the walk's length would claim files
+            // that were skipped as examined.
+            scanned: files.len().saturating_sub(declined.files()),
             bytes: walked.bytes.saturating_sub(declined.bytes()),
             declined,
             skipped: walked.skipped,
@@ -382,6 +458,21 @@ pub fn run(args: &ScanArgs, globals: &Globals, context: &Context) -> Result<Exit
         ));
     }
 
+    let checkpoint = Checkpoint::open(&context.paths.data_dir, &paths, &outcome.files);
+    let files = match &checkpoint {
+        Some(checkpoint) => checkpoint.keep_unfinished(&outcome.files),
+        None => outcome.files.clone(),
+    };
+    if files.is_empty() {
+        if let Some(checkpoint) = &checkpoint {
+            checkpoint.finish();
+        }
+        if !globals.quiet {
+            output::summary("This tree was already completed by an earlier scan.");
+        }
+        return Ok(Exit::Clean);
+    }
+
     let (database, database_path) = context.load_database(args.db.as_deref())?;
     let rules = RulesUsed {
         count: database.len(),
@@ -427,7 +518,22 @@ pub fn run(args: &ScanArgs, globals: &Globals, context: &Context) -> Result<Exit
         let progress = Arc::clone(&progress);
         std::thread::spawn(move || progress.draw())
     };
-    let outcomes = scan_all(&engine, &outcome.files, &options, &progress, args, &stop);
+    let outcomes = scan_all(
+        &engine,
+        &files,
+        &options,
+        &progress,
+        args,
+        &stop,
+        checkpoint.as_ref(),
+    );
+    if let Some(checkpoint) = &checkpoint {
+        // A stop-on-first run did not complete the tree; keep the journal so
+        // the next run can skip what it did finish. A normal end removes it.
+        if !stop.load(Ordering::Relaxed) {
+            checkpoint.finish();
+        }
+    }
     let elapsed = started.elapsed();
     progress.finish();
     let _ = drawing.join();
@@ -474,7 +580,7 @@ pub fn run(args: &ScanArgs, globals: &Globals, context: &Context) -> Result<Exit
             }
         }
     }
-    let coverage = Coverage::of(&outcome, declined);
+    let coverage = Coverage::of(&files, &outcome, declined);
 
     // The report reads strongest first, so the line a user is looking for is
     // the line at the top.
@@ -638,6 +744,7 @@ fn scan_all(
     progress: &Progress,
     args: &ScanArgs,
     stop: &AtomicBool,
+    checkpoint: Option<&Checkpoint>,
 ) -> Vec<Outcome> {
     let stop_early = args.stop_on_first;
     files
@@ -662,6 +769,13 @@ fn scan_all(
                         if report.verdict() == Verdict::Malicious {
                             stop.store(true, Ordering::Relaxed);
                         }
+                    }
+                }
+                if let Some(checkpoint) = checkpoint {
+                    // A file that could not be read is not "done": the next run
+                    // should try it again. Everything the engine examined is.
+                    if !matches!(outcome, Outcome::Unreadable(_)) {
+                        checkpoint.note(path);
                     }
                 }
                 outcome
@@ -1647,7 +1761,7 @@ mod tests {
             skipped: 0,
             unreadable: Vec::new(),
         };
-        let coverage = Coverage::of(&walk, declined_members(1));
+        let coverage = Coverage::of(&walk.files, &walk, declined_members(1));
 
         assert_eq!(coverage.scanned, 1);
         assert_eq!(coverage.bytes, 23_161_231);
@@ -2061,7 +2175,7 @@ mod tests {
         declined.sources += 1;
         declined.source_bytes += 200;
 
-        let coverage = Coverage::of(&walk, declined);
+        let coverage = Coverage::of(&walk.files, &walk, declined);
         assert_eq!(coverage.scanned, 1);
         assert_eq!(coverage.bytes, 300);
         assert_eq!(coverage.declined.own, 1);
@@ -2080,7 +2194,7 @@ mod tests {
             skipped: 7,
             unreadable: vec!["somewhere: refused".to_owned()],
         };
-        let coverage = Coverage::of(&walk, declined_own(400));
+        let coverage = Coverage::of(&walk.files, &walk, declined_own(400));
 
         assert_eq!(coverage.scanned, 2);
         assert_eq!(coverage.bytes, 600);
@@ -2100,7 +2214,7 @@ mod tests {
             skipped: 0,
             unreadable: Vec::new(),
         };
-        let coverage = Coverage::of(&walk, declined_own(17_500_000));
+        let coverage = Coverage::of(&walk.files, &walk, declined_own(17_500_000));
 
         assert_eq!(coverage.scanned, 0);
         assert_eq!(coverage.bytes, 0);
