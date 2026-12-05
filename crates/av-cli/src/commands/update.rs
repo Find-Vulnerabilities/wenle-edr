@@ -49,6 +49,15 @@ mod sandbox;
 
 /// The file a package's digests are read from.
 const MANIFEST_FILE: &str = "manifest.txt";
+/// Detached Ed25519 signature over `manifest.txt` and `version.txt`.
+const MANIFEST_SIG_FILE: &str = "manifest.sig";
+/// Release version and anti-rollback epoch.
+const VERSION_FILE: &str = "version.txt";
+/// Public key provisioned by the installer, never shipped in the package.
+const PUBKEY_FILE: &str = "update-pubkey.hex";
+/// Security floor for this source tree. Production raises this with each
+/// security release; test packages use 1.
+const MIN_SECURITY_EPOCH: u64 = 1;
 
 /// One line of a *remote* manifest: the digest, the name, and where to get it.
 ///
@@ -202,6 +211,114 @@ pub fn parse_manifest(text: &str) -> Result<Vec<Entry>, String> {
 pub(super) fn hash_file(path: &Path) -> Result<String> {
     let bytes = std::fs::read(path).with_context(|| format!("reading {}", path.display()))?;
     Ok(HashKind::Sha256.digest(&bytes))
+}
+
+/// Release metadata covered by the detached signature.
+#[derive(Debug, Clone, PartialEq, Eq)]
+struct Release {
+    version: [u64; 3],
+    security_epoch: u64,
+}
+
+fn parse_version_triplet(text: &str) -> Result<[u64; 3], String> {
+    let parts: Vec<&str> = text.trim().split('.').collect();
+    if parts.len() != 3 {
+        return Err(format!("version {text:?} is not major.minor.patch"));
+    }
+    let mut out = [0u64; 3];
+    for (index, part) in parts.iter().enumerate() {
+        out[index] = part
+            .parse::<u64>()
+            .map_err(|_| format!("version {text:?} has a non-numeric component"))?;
+    }
+    Ok(out)
+}
+
+fn parse_release(text: &str) -> Result<Release, String> {
+    let mut version = None;
+    let mut epoch = None;
+    for line in text.lines() {
+        let line = line.trim();
+        if line.is_empty() || line.starts_with('#') {
+            continue;
+        }
+        let Some((key, value)) = line.split_once('=') else {
+            return Err(format!("version line {line:?} is not key=value"));
+        };
+        match key.trim() {
+            "version" => version = Some(parse_version_triplet(value)?),
+            "security_epoch" => {
+                epoch = Some(
+                    value
+                        .trim()
+                        .parse::<u64>()
+                        .map_err(|_| "security_epoch is not an integer".to_string())?,
+                )
+            }
+            other => return Err(format!("unknown version key {other:?}")),
+        }
+    }
+    Ok(Release {
+        version: version.ok_or_else(|| "version.txt has no version".to_string())?,
+        security_epoch: epoch.ok_or_else(|| "version.txt has no security_epoch".to_string())?,
+    })
+}
+
+fn signature_message(manifest: &[u8], version: &[u8]) -> Vec<u8> {
+    let mut message = Vec::with_capacity(manifest.len() + version.len() + 20);
+    message.extend_from_slice(manifest);
+    message.extend_from_slice(b"\n--version--\n");
+    message.extend_from_slice(version);
+    message
+}
+
+fn verify_release_signature(
+    manifest: &[u8],
+    version: &[u8],
+    signature_hex: &str,
+    public_key_hex: &str,
+) -> Result<(), String> {
+    let signature = hex::decode(signature_hex.trim())
+        .map_err(|_| "manifest.sig is not hexadecimal".to_string())?;
+    let public_key = hex::decode(public_key_hex.trim())
+        .map_err(|_| "update public key is not hexadecimal".to_string())?;
+    if signature.len() != 64 || public_key.len() != 32 {
+        return Err("manifest.sig must be 64 bytes and the public key 32 bytes".to_string());
+    }
+    let key = ring::signature::UnparsedPublicKey::new(&ring::signature::ED25519, &public_key);
+    key.verify(&signature_message(manifest, version), &signature)
+        .map_err(|_| "update manifest signature is invalid".to_string())
+}
+
+/// Verify the signed release metadata before `apply` changes anything.
+fn verify_release(dir: &Path, install_dir: &Path) -> Result<Release, String> {
+    let manifest = std::fs::read(dir.join(MANIFEST_FILE))
+        .map_err(|error| format!("reading manifest.txt: {error}"))?;
+    let version_text = std::fs::read(dir.join(VERSION_FILE))
+        .map_err(|error| format!("reading version.txt: {error}"))?;
+    let signature = std::fs::read_to_string(dir.join(MANIFEST_SIG_FILE))
+        .map_err(|error| format!("reading manifest.sig: {error}"))?;
+    let public_key = std::fs::read_to_string(install_dir.join(PUBKEY_FILE))
+        .map_err(|error| format!("reading {PUBKEY_FILE}: {error}"))?;
+    verify_release_signature(&manifest, &version_text, &signature, &public_key)?;
+
+    let version_str = std::str::from_utf8(&version_text)
+        .map_err(|_| "version.txt is not UTF-8".to_string())?;
+    let release = parse_release(version_str)?;
+    let installed = parse_version_triplet(env!("CARGO_PKG_VERSION"))?;
+    if release.version < installed {
+        return Err(format!(
+            "refusing downgrade: package {:?} is older than installed {:?}",
+            release.version, installed
+        ));
+    }
+    if release.security_epoch < MIN_SECURITY_EPOCH {
+        return Err(format!(
+            "refusing downgrade: security_epoch {} is below floor {}",
+            release.security_epoch, MIN_SECURITY_EPOCH
+        ));
+    }
+    Ok(release)
 }
 
 /// What `verify` found.
@@ -413,6 +530,19 @@ fn fetch_command(url: &str, to: &Path) -> Result<Exit> {
 /// a product left stopped turns a failed update into an unprotected machine,
 /// which is the outcome this command exists to avoid.
 fn apply_command(dir: &Path, context: &Context) -> Result<Exit> {
+    let release = match verify_release(dir, &context.paths.install_dir) {
+        Ok(release) => release,
+        Err(error) => {
+            output::error(&format!(
+                "the signed release metadata is not acceptable; nothing was changed: {error}"
+            ));
+            return Ok(Exit::Failure);
+        }
+    };
+    println!(
+        "  release version {}.{}.{}, security_epoch {}",
+        release.version[0], release.version[1], release.version[2], release.security_epoch
+    );
     let verdict = verify(dir)?;
     if !verdict.is_installable() {
         output::error("the package does not match its manifest; nothing was changed");
@@ -747,6 +877,46 @@ d2a84f4b8b650937ec8f73cd8be2c74add5a911ba64df27458ed8229da804a26  wenle.exe
             resolve_url("https://example.invalid/rel/manifest.txt", &entry),
             "https://example.invalid/rel/wenle.exe"
         );
+    }
+
+    #[test]
+    fn release_version_requires_three_numeric_parts() {
+        assert_eq!(parse_version_triplet("1.2.3"), Ok([1, 2, 3]));
+        assert!(parse_version_triplet("1.2").is_err());
+        assert!(parse_version_triplet("1.2.x").is_err());
+    }
+
+    #[test]
+    fn test_key_signature_roundtrips_and_tamper_fails() {
+        use ring::signature::{Ed25519KeyPair, KeyPair};
+        let keypair = Ed25519KeyPair::from_seed_unchecked(&[7u8; 32]).expect("test key");
+        let manifest = b"a-manifest";
+        let version = b"version=1.2.3\nsecurity_epoch=1\n";
+        let signature = hex::encode(keypair.sign(&signature_message(manifest, version)).as_ref());
+        let public = hex::encode(keypair.public_key().as_ref());
+        verify_release_signature(manifest, version, &signature, &public).expect("valid");
+        assert!(verify_release_signature(b"tampered", version, &signature, &public).is_err());
+    }
+
+    #[test]
+    fn signed_older_release_is_rejected() {
+        use ring::signature::{Ed25519KeyPair, KeyPair};
+        let keypair = Ed25519KeyPair::from_seed_unchecked(&[9u8; 32]).expect("test key");
+        let dir = tempfile::tempdir().expect("temp");
+        let install = tempfile::tempdir().expect("temp");
+        let manifest = b"manifest\n";
+        let version = b"version=0.0.1\nsecurity_epoch=1\n";
+        let signature = hex::encode(keypair.sign(&signature_message(manifest, version)).as_ref());
+        std::fs::write(dir.path().join(MANIFEST_FILE), manifest).unwrap();
+        std::fs::write(dir.path().join(VERSION_FILE), version).unwrap();
+        std::fs::write(dir.path().join(MANIFEST_SIG_FILE), signature).unwrap();
+        std::fs::write(
+            install.path().join(PUBKEY_FILE),
+            hex::encode(keypair.public_key().as_ref()),
+        )
+        .unwrap();
+        let error = verify_release(dir.path(), install.path()).expect_err("downgrade");
+        assert!(error.contains("refusing downgrade"), "{error}");
     }
 
     #[test]

@@ -233,6 +233,15 @@ function Copy-Payload {
             Write-Log "copied optional payload $optional"
         }
     }
+    # Update trust anchor. It is deliberately not accepted from the update
+    # package itself; if it is absent, `wenle update apply` fails closed.
+    $pub = Join-Path $Source 'update-pubkey.hex'
+    if (Test-Path $pub) {
+        Copy-Item -LiteralPath $pub -Destination (Join-Path $InstallDir 'update-pubkey.hex') -Force
+        Write-Log 'installed update public key'
+    } else {
+        Write-Log 'no update-pubkey.hex in payload; signed updates will be refused' 'WARN'
+    }
     if (-not (Test-Path $DataDir)) { New-Item -ItemType Directory -Path $DataDir -Force | Out-Null }
     if ([IO.Path]::GetFullPath($PSCommandPath) -ne [IO.Path]::GetFullPath($ScriptInData)) {
         Copy-Item -LiteralPath $PSCommandPath -Destination $ScriptInData -Force

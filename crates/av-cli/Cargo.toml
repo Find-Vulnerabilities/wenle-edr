@@ -70,6 +70,9 @@ av-driver-proto.workspace = true
 av-fs.workspace = true
 
 anyhow.workspace = true
+# Ed25519 verification for the update manifest. The release private key is not
+# in this tree; the public key is provisioned by the installer.
+ring = "0.17"
 serde.workspace = true
 serde_json.workspace = true
 # `wenle config` prints the configuration in force in the file's own format, so

@@ -318,7 +318,13 @@ mod kernel_view_tests {
     #[test]
     fn systemroot_paths_become_windows_paths() {
         let path = disk_path_of(r"\SystemRoot\system32\ntoskrnl.exe").expect("resolves");
-        assert!(path.ends_with("system32\ntoskrnl.exe"));
+        // %SystemRoot% is spelled `System32` on Windows; path comparison must
+        // not depend on the casing the environment happens to use.
+        assert!(
+            path.to_string_lossy()
+                .to_ascii_lowercase()
+                .ends_with(r"system32\ntoskrnl.exe")
+        );
         assert!(path.is_absolute());
     }
 
