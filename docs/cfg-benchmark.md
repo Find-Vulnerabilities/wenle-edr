@@ -367,6 +367,17 @@ process+write-memory syscall chain.
 These are environment-realism improvements, not a complete anti-VM/anti-debug
 implementation.
 
+Engine unit tests:
+
+```
+cargo test -p libmwemu virtual_tsc
+cargo test -p libmwemu hypervisor_leaf
+```
+
+On this host the test binary cannot be started from `target/debug/deps` (Windows
+error 1450); `tools/run_engine_tests.ps1` builds with `--no-run`, copies the
+binary to `C:\WenleAV`, and runs both filters there. Both pass.
+
 ## Held-out check
 
 After the rule set was frozen, 50 new families were fetched into separate
