@@ -569,17 +569,14 @@ impl Scanner<'_> {
             );
             return None;
         }
-        if self.deep_scan
-            && report.kind == av_core::FileKind::Pe
-            && matches!(
-                report.verdict(),
-                av_core::Verdict::Suspicious | av_core::Verdict::Unknown
-            )
-        {
+        // Forced monitoring union: every PE gets the emulator, including a
+        // statically clean one. The result is combined before disposition, so
+        // a static-clean/emulator-malicious file is not allowed through.
+        if self.deep_scan && report.kind == av_core::FileKind::Pe {
             if let Some(detection) = av_scan::deep_scan::detection(
                 path,
                 self.engine.thresholds(),
-                Some(15),
+                Some(5),
             ) {
                 let thresholds = self.engine.thresholds();
                 report.assessment.score = report
@@ -1388,8 +1385,10 @@ rule realtime_marker {
                     // Another file under the tree, or a catch-up walk: not what
                     // this test is about.
                     Ok(RealtimeEvent::Detected(_))
-            | Ok(RealtimeEvent::Rescanned(_))
-            | Ok(RealtimeEvent::ScanDeferred { .. }) => continue,
+                    | Ok(RealtimeEvent::Rescanned(_))
+                    | Ok(RealtimeEvent::ScanDeferred { .. })
+                    | Ok(RealtimeEvent::ScanPending { .. })
+                    | Ok(RealtimeEvent::ScanFinished { .. }) => continue,
                     Ok(RealtimeEvent::WatchFailed { root, error }) => {
                         panic!("the watch on {} failed: {error}", root.display())
                     }
@@ -1522,7 +1521,7 @@ rule realtime_marker {
 
             let (database, report) = av_rules::database::RuleDatabase::compile(RULES);
             assert!(report.refusals.is_empty(), "the rule was refused");
-            let engine = ScanEngine::new(database);
+            let engine = Arc::new(ScanEngine::new(database));
             let options = scan_options();
             let exclusions = ExclusionSet::default();
             let mut vault = QuarantineVault::open(

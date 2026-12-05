@@ -3318,15 +3318,14 @@ impl GuiApp {
              unknown is also run under the optional MWEmu CPU emulator when \
              this window starts a scan.",
         );
-        ui.checkbox(
-            &mut edited.scanning.monitor_deep_scan,
-            "Deep scan file monitoring with the CPU emulator",
+        ui.label(
+            "File monitoring always uses the CPU-emulator union (forced policy; \
+             there is no switch to turn it off).",
         )
         .on_hover_text(
-            "Off by default. The realtime watcher runs suspicious or unknown \
-             PE files under the optional MWEmu CPU emulator. This is separate \
-             from the manual-scan switch and follows the saved configuration \
-             the service reads at startup.",
+            "Every PE seen by the realtime watcher is scanned statically and \
+             then under MWEmu; the two verdicts are combined. This policy is \
+             applied by the loader even to an older configuration file.",
         );
         ui.checkbox(
             &mut edited.scanning.heuristics,

@@ -36,13 +36,25 @@ impl AvConfig {
     pub fn load_or_default(path: &Path) -> AvResult<Self> {
         match std::fs::read_to_string(path) {
             Ok(text) => {
-                let cfg: AvConfig = toml::from_str(&text)?;
+                let mut cfg: AvConfig = toml::from_str(&text)?;
+                cfg.enforce_monitor_union();
                 cfg.validate()?;
                 Ok(cfg)
             }
-            Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(Self::default()),
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
+                let mut cfg = Self::default();
+                cfg.enforce_monitor_union();
+                Ok(cfg)
+            }
             Err(e) => Err(AvError::io_at(path, e)),
         }
+    }
+
+    /// The monitoring union is a product invariant, not a saved preference.
+    /// This is deliberately idempotent and is applied on every load, including
+    /// a config.toml that predates the policy.
+    pub fn enforce_monitor_union(&mut self) {
+        self.scanning.monitor_deep_scan = true;
     }
 
     /// Write the configuration to `path`, creating parent directories.
@@ -177,11 +189,12 @@ pub struct ScanningConfig {
     /// the slow emulator for a scan they asked for and not for every file the
     /// watcher sees, or the other way round.
     pub deep_scan: bool,
-    /// Run the optional CPU emulator for a **realtime monitoring** scan on
-    /// suspicious/unknown PE files.
+    /// Run the optional CPU emulator for every **realtime monitoring** PE.
     ///
-    /// This is the switch the service reads. It never makes the watcher start
-    /// the emulator for clean or already-malicious files.
+    /// This is a forced product policy, not a user preference: the loader
+    /// turns it on even when an old config.toml says false, and the Settings
+    /// window has no control that can turn it off. A static clean verdict is
+    /// therefore combined with the emulator verdict before the watcher acts.
     pub monitor_deep_scan: bool,
     pub trust: bool,
     pub stop_on_first: bool,
@@ -214,7 +227,7 @@ impl Default for ScanningConfig {
             memory: false,
             archives: true,
             deep_scan: false,
-            monitor_deep_scan: false,
+            monitor_deep_scan: true,
             trust: true,
             stop_on_first: false,
             per_file_timeout_secs: Some(30),

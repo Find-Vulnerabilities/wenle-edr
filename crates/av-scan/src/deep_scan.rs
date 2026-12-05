@@ -70,20 +70,32 @@ pub fn detection(
             return None;
         }
     };
-    let score = summary
+    // The worker's contract is a normalized 0.0-1.0 score. Older summaries
+    // used integers; accept both so a cached run is not silently read as 0.
+    let raw_score = summary
         .get("score")
-        .and_then(|value| value.as_u64())
-        .unwrap_or(0)
-        .min(u16::MAX as u64) as u16;
+        .and_then(|value| value.as_f64())
+        .unwrap_or(0.0);
+    let flagged = raw_score >= 0.5;
+    let score = if raw_score > 1.0 {
+        raw_score.round().min(u16::MAX as f64) as u16
+    } else if flagged {
+        // The worker's own detection threshold is 0.5. A flagged run is a
+        // conviction for the monitoring union, not a merely suspicious note.
+        thresholds.malicious.max(100)
+    } else {
+        (raw_score * 100.0).round().min(u16::MAX as f64) as u16
+    };
     let finding_count = summary
         .get("findings")
         .and_then(|value| value.as_array())
         .map(|findings| findings.len())
         .unwrap_or(0);
-    let decisive = summary
-        .get("decisive")
-        .and_then(|value| value.as_bool())
-        .unwrap_or(false);
+    let decisive = flagged
+        || summary
+            .get("decisive")
+            .and_then(|value| value.as_array())
+            .is_some_and(|items| !items.is_empty());
     let _ = std::fs::remove_dir_all(&out);
     if score == 0 && finding_count == 0 {
         return None;
