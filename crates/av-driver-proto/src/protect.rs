@@ -159,11 +159,18 @@ pub const IMAGE_NAME_BYTES: usize = 15;
 
 /// This product's executable names, as the kernel will hold them.
 ///
-/// Only the three images that *run*. `av_amsi.dll` is loaded into other
-/// processes rather than being one, and [`PROTECTED_FILES`] is where the files
-/// that are not processes are named.
-pub const PROTECTED_IMAGES: [&str; 3] =
-    ["wenle-av-service.exe", "wenle-gui.exe", "wenle.exe"];
+/// The images that *run*. `av_amsi.dll` is loaded into other processes rather
+/// than being one, and [`PROTECTED_FILES`] is where files that are not
+/// processes are named. The CPU emulator is included because killing it
+/// interrupts a scan in progress; `wenle-mwemu` is the orchestrator and
+/// `mwemu` is the engine it launches.
+pub const PROTECTED_IMAGES: [&str; 5] = [
+    "wenle-av-service.exe",
+    "wenle-gui.exe",
+    "wenle.exe",
+    "wenle-mwemu.exe",
+    "mwemu.exe",
+];
 
 /// Whether an `EPROCESS.ImageFileName` field names one of this product's
 /// processes.
