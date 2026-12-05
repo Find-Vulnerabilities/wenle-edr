@@ -643,11 +643,14 @@ fn run_one(
     }
     findings.extend(cfg_verdict.findings);
     if trusted_system {
-        // Microsoft system binaries are not malware just because they probe
-        // the environment or download updates; suppress API/behavior findings
-        // once the signer is proven to be Microsoft Windows.
-        findings.clear();
-        score = 0.0;
+        // Trusted Microsoft binaries are not malware just because they probe
+        // the environment or download updates. A rule explicitly marked
+        // bypass_trust may still convict a signed packed container.
+        findings.retain(|finding| finding["bypass_trust"].as_bool() == Some(true));
+        score = findings
+            .iter()
+            .filter_map(|finding| finding["confidence"].as_f64())
+            .fold(0.0, f64::max);
     }
     let suppressed_rules = cfg_verdict.suppressed;
     let action = if engine.audit { "report" } else { "detect" };
@@ -726,6 +729,8 @@ struct CfgRule {
     allowlist: Vec<String>,
     #[serde(default)]
     signed_ok: bool,
+    #[serde(default)]
+    bypass_trust: bool,
     #[serde(rename = "match")]
     clauses: Vec<CfgClause>,
 }
@@ -1110,12 +1115,12 @@ fn cfg_detection(cfg: &Value, sample_name: &str) -> CfgOutcome {
     let Some(facts) = cfg_facts(cfg) else {
         return CfgOutcome::default();
     };
-    if facts.trusted_system {
-        return CfgOutcome::default();
-    }
     let mut matched: Vec<&CfgRule> = Vec::new();
     let mut suppressed = Vec::new();
     for rule in cfg_rules() {
+        if facts.trusted_system && !rule.bypass_trust {
+            continue;
+        }
         if rule
             .allowlist
             .iter()
@@ -1172,6 +1177,7 @@ fn cfg_detection(cfg: &Value, sample_name: &str) -> CfgOutcome {
                 "examples": [rule.family],
                 "description": rule.description,
                 "falsepositives": rule.falsepositives,
+                "bypass_trust": rule.bypass_trust,
                 "source": "cfg",
             })
         })
@@ -1350,7 +1356,7 @@ mod cfg_tests {
                 assert!(ops.contains(&clause.op.as_str()), "{}: op {}", rule.id, clause.op);
             }
         }
-        assert_eq!(cfg_rules().len(), 21);
+        assert_eq!(cfg_rules().len(), 22);
     }
 
     #[test]
@@ -1517,6 +1523,36 @@ mod cfg_tests {
             .findings
             .iter()
             .any(|finding| finding["rule_id"] == "sys/process-memory-chain"));
+    }
+
+    #[test]
+    fn signed_packed_container_bypasses_microsoft_trust() {
+        let code_red = json!({
+            "available": true,
+            "certificate_size": 6760,
+            "imports": 4,
+            "wx_sections": 1,
+            "max_entropy": 8.0,
+            "file_size": 242832,
+            "signature_trusted": true,
+            "trusted_system": true,
+        });
+        assert!(cfg_detection(&code_red, "W32.CodeRed.Worm.C.exe")
+            .findings
+            .iter()
+            .any(|finding| finding["rule_id"] == "pe/signed-packed-container"));
+
+        let clean_signed = json!({
+            "available": true,
+            "certificate_size": 6760,
+            "imports": 20,
+            "wx_sections": 0,
+            "max_entropy": 6.0,
+            "file_size": 242832,
+            "signature_trusted": true,
+            "trusted_system": true,
+        });
+        assert!(cfg_detection(&clean_signed, "clean-signed.exe").findings.is_empty());
     }
 
     #[test]

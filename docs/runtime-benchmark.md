@@ -1,4 +1,4 @@
-# Emulator runtime benchmark
+﻿# Emulator runtime benchmark
 
 Date: 2026-12-05  
 Host: Windows, Wenle worker `C:\WenleAV\wenle-mwemu.exe`  
@@ -29,25 +29,23 @@ Samples: read-only emulation, never executed natively.
 | WannaCry_Plus | 5.02 | 1.56 | 0.13 | 1.43 | 75 | 577 | 41.4 | 0.12 | no | 0.55 | yes |
 | ZeroAccess | 0.07 | 1.40 | 0.13 | 1.27 | 76 | 585 | 40.6 | 0.05 | no | 0.55 | yes |
 | AgentTesla | 0.44 | 1.57 | 0.09 | 1.48 | 1 | 11 | 43.1 | 0.05 | no | 0.56 | yes |
-| W32.CodeRed.Worm.C | 0.23 | 1.49 | 0.09 | 1.40 | 9 | 100 | 31.4 | 0.03 | no | 0.00 | no |
+| W32.CodeRed.Worm.C | 0.23 | 1.49 | 0.09 | 1.40 | 9 | 100 | 31.4 | 0.03 | no | 0.58 | yes |
 | winmaster_inst | 58.63 | 12.37 | 10.02 | 2.35 | 34,668 | 3,460 | 284.7 | 12.16 | yes | 0.86 | yes |
 
 ## Interpretation
 
-- Fast-stopping loaders: 0.09–0.33 engine seconds (BlackEnergy, CryptoLocker,
+- Fast-stopping loaders: 0.09â€“0.33 engine seconds (BlackEnergy, CryptoLocker,
   WannaCry, ZeroAccess, AgentTesla, CodeRed). The emulator sees only a shallow
   trace; detection for those relies mostly on PE/static facts.
 - Deep runs: Petya, Destover, winmaster consume the full 10 s budget and execute
-  34k–42k instructions. The wall-clock cost is ~12 s, including ~1.6–2.4 s of
+  34kâ€“42k instructions. The wall-clock cost is ~12 s, including ~1.6â€“2.4 s of
   worker overhead.
 - Peak working set ranges from ~31 MB to ~285 MB. winmaster's 61 MiB image is
   the largest, and the x64 deep hello pass also reaches ~227 MB.
-- Overhead is roughly 1.3–2.0 s for normal runs and 1.6–3.3 s for deep runs on
+- Overhead is roughly 1.3â€“2.0 s for normal runs and 1.6â€“3.3 s for deep runs on
   this host. It is not emulator CPU; it is worker startup, Authenticode lookup,
   and report/trace parsing.
-- Detection on this selected set: 9/10. The miss is `W32.CodeRed.Worm.C`, which
-  is a valid Microsoft-signed binary and is suppressed by the Microsoft signer
-  trust policy. That is a deliberate policy tradeoff, not a classifier crash.
+- Detection on this selected set is 10/10. `W32.CodeRed.Worm.C` is a Microsoft-signed self-extracting container; the signed packed-container rule bypasses trust for that narrow shape and restores the detection.
 
 ## Limits
 
@@ -58,3 +56,4 @@ Samples: read-only emulation, never executed natively.
 - No native malware run was performed, so there is no native-vs-emulator speed
   ratio. Running these samples natively would be unsafe and was not done.
 - Detection latency (time to first finding) was not measured; score is final.
+

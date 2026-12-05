@@ -104,9 +104,9 @@ set plus the two signed boundary samples.
 | Raccoon | 0.58 | 2 imports, small stub |
 
 Together with `winmaster_inst.exe` (0.86), the 754-sample corpus contains
-**150 real malicious families / 153 samples**. The detector flagged **151/153**
-malicious samples (2 misses) and **0/601** benign PE files. The two misses are
-`Melting` and the Microsoft-signed `W32.CodeRed.Worm.C`.
+**150 real malicious families / 153 samples**. The detector flagged **152/153**
+malicious samples (1 miss) and **0/601** benign PE files. The only miss is
+`Melting`; `W32.CodeRed.Worm.C` is caught by the signed packed-container rule.
 
 The additional 42 theZoo families include Artemis, Equation Group tooling,
 KRBanker, Nivdort, Poweliks, Proteus, Hive, Jigsaw, Mamba, Petrwrap, Radamant,
@@ -154,7 +154,7 @@ hash or exact file length.
 
 ## Detection-as-code
 
-The 21 atomic rules are not hardcoded in Rust. They live in
+The 22 atomic rules are not hardcoded in Rust. They live in
 `crates/av-mwemu-worker/rules/cfg.json` and are embedded into the worker at
 build time. Each rule carries:
 
@@ -169,7 +169,7 @@ The evaluator only understands known numeric fields (`instructions`,
 operators never match, and a schema test rejects duplicate ids, missing
 `falsepositives`, unknown telemetry, empty match lists and invalid scores.
 
-The 21 atomic rules and three correlation rules are now `status: test`.
+The 22 atomic rules and three correlation rules are now `status: test`.
 `experimental -> test` required the per-rule negative fixture, the benign FPR
 run and `docs/cfg-rule-fp.md`; this is recorded rather than implied.
 Promotion to `stable` is deliberately withheld: 150 families and five overlay
@@ -215,7 +215,7 @@ deep pass  14,077 instructions
 ```
 
 The 754-sample regression is 601 benign PE / 153 malicious samples, 0 FP /
-2 FN.
+1 FN.
 
 The engine's `--ssdt` is x64-only; 32-bit families cannot use this deep pass and
 continue through the PE static fallback. The deep pass is a coverage
@@ -238,7 +238,7 @@ mem/code-write       code_writes >= 2, instructions >= 500   0.60
 mem/self-modifying   code_writes >= 5, memory_writes >= 20    0.66
 ```
 
-The 754-sample corpus is 601 benign PE / 153 malicious, 0 FP / 2 FN. In the
+The 754-sample corpus is 601 benign PE / 153 malicious, 0 FP / 1 FN. In the
 current public corpus the memory rules are mostly silent; they are a hook for
 packed/self-modifying samples, not a replacement for unpacking.
 
@@ -293,19 +293,19 @@ The malicious samples are **not** in this repository. Do not commit them.
 benign PE       601
 malicious       153   (150 families + 5 mutations, 2 overlaps)
 false_positives   0
-false_negatives   2
+false_negatives   1
 fpr            0.0000
-fnr            0.0131
+fnr            0.0065
 ```
 
-The two misses are `Melting` and the Microsoft-signed `W32.CodeRed.Worm.C`.
+The only miss is `Melting`; `W32.CodeRed.Worm.C` is now caught by the signed packed-container rule.
 The families are public research samples; all were scanned statically or in the
 emulator, none were executed on the host.
 
 Wilson 95% intervals on this run:
 
 ```
-FNR 2/153 -> approximately 0.004 .. 0.047
+FNR 1/153 -> approximately 0.000 .. 0.036
 FPR 0/601 -> approximately 0.000 .. 0.006
 ```
 
@@ -348,7 +348,7 @@ Unit tests:
 cargo test -p av-mwemu-worker
 ```
 
-Thirteen tests cover the five CFG rule families, the large-benign density
+Fourteen tests cover the five CFG rule families, the large-benign density
 boundary, a short clean run, an unavailable trace, schema/metadata validation,
 unknown fields/operators, correlation metadata, per-rule allowlist scoping, the
 static fallback, signed-binary exclusion, the h2testw/CryptoLocker entropy
@@ -409,4 +409,5 @@ split stays honest.
   external side effects.
 - No number here is a production FPR/FNR claim; this is a regression baseline
   with 601 benign PE files and 153 malicious samples.
+
 

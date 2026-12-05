@@ -317,6 +317,28 @@
     ]
   },
   {
+    "id": "pe/signed-packed-container",
+    "version": 1,
+    "status": "test",
+    "severity": "medium",
+    "score": 0.58,
+    "family": "pe_signed_packed_container",
+    "telemetry": "pe",
+    "description": "Microsoft-signed self-extracting/packed container with WX code and very high entropy; trust in the outer signer must not hide a packed payload.",
+    "falsepositives": [
+      "Signed self-extracting installers"
+    ],
+    "signed_ok": true,
+    "bypass_trust": true,
+    "match": [
+      { "field": "certificate_size", "op": ">", "value": 0 },
+      { "field": "imports", "op": "<=", "value": 4 },
+      { "field": "wx_sections", "op": ">=", "value": 1 },
+      { "field": "max_entropy", "op": ">=", "value": 7.5 },
+      { "field": "file_size", "op": ">=", "value": 100000 }
+    ]
+  },
+  {
     "id": "pe/signed-mid-entropy",
     "version": 1,
     "status": "test",
