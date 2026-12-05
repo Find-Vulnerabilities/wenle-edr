@@ -413,6 +413,14 @@ impl fmt::Display for Right {
 /// instead of a partial view.
 pub const PROTECTED_DACL: &str = "D:P(A;;0x1F0FFF;;;SY)(A;;0x1F0FFF;;;BA)(A;;0x1000;;;IU)";
 
+/// The service's stricter DACL: an administrator may query the service, but
+/// `PROCESS_TERMINATE` is denied even to `BUILTIN\Administrators`. The deny ACE
+/// comes first so it wins over the later full-control grant. SYSTEM keeps full
+/// control; the interactive user keeps query-limited. This is intentionally
+/// not used by the CLI/GUI, so their tests and normal management are unchanged.
+pub const SERVICE_DACL: &str =
+    "D:P(D;;0x0001;;;BA)(A;;0x1F0FFF;;;SY)(A;;0x1F0FFF;;;BA)(A;;0x1000;;;IU)";
+
 /// The DACL [`restore`] applies: the shape a process object normally has.
 ///
 /// `SYSTEM` and `Administrators` with `PROCESS_ALL_ACCESS`, plus the account
@@ -862,8 +870,23 @@ fn open(pid: u32) -> Result<ProcessHandle, String> {
 /// object's answer and not this function's intention — see [`verify`] for why
 /// that distinction is the whole point.
 pub fn protect(pid: u32) -> Result<Protection, String> {
+    protect_with(pid, PROTECTED_DACL)
+}
+
+/// Protect a service process with [`SERVICE_DACL`].
+///
+/// Separate from [`protect`] so the command-line tools and their tests keep the
+/// documented "administrator can manage" behaviour. The service is the long-lived
+/// LocalSystem process an administrator's Task Manager should not be able to end;
+/// this deny is the user-mode half, and an owner/kernel attacker can still
+/// replace the ACL. It is not a PPL claim.
+pub fn protect_service(pid: u32) -> Result<Protection, String> {
+    protect_with(pid, SERVICE_DACL)
+}
+
+fn protect_with(pid: u32, sddl: &str) -> Result<Protection, String> {
     let handle = open(pid)?;
-    acl::apply_to_process(handle.0, PROTECTED_DACL)
+    acl::apply_to_process(handle.0, sddl)
         .map_err(|detail| format!("process {pid} could not be protected: {detail}"))?;
     let dacl = acl::Dacl::of_process(handle.0)
         .map_err(|detail| format!("process {pid} could not be read back: {detail}"))?;
@@ -881,6 +904,11 @@ pub fn protect(pid: u32) -> Result<Protection, String> {
 /// is one code path here and not two.
 pub fn protect_current_process() -> Result<Protection, String> {
     protect(current_pid())
+}
+
+/// Protect the current process with the service policy (no admin terminate).
+pub fn protect_current_service() -> Result<Protection, String> {
+    protect_service(current_pid())
 }
 
 /// Undo [`protect`], putting back the shape a process object normally has.

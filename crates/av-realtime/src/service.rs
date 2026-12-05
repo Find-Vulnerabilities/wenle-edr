@@ -569,10 +569,18 @@ impl Scanner<'_> {
             );
             return None;
         }
-        // Forced monitoring union: every PE gets the emulator, including a
-        // statically clean one. The result is combined before disposition, so
-        // a static-clean/emulator-malicious file is not allowed through.
-        if self.deep_scan && report.kind == av_core::FileKind::Pe {
+        // The emulator is expensive (five seconds). Keep it off the static
+        // critical path for clean files; static-malicious files are acted on
+        // immediately, and suspicious/unknown PE files get the union. Moving
+        // every PE onto this path starved the watcher and let writes/scripts
+        // through before their scan returned.
+        if self.deep_scan
+            && report.kind == av_core::FileKind::Pe
+            && matches!(
+                report.verdict(),
+                av_core::Verdict::Suspicious | av_core::Verdict::Unknown
+            )
+        {
             if let Some(detection) = av_scan::deep_scan::detection(
                 path,
                 self.engine.thresholds(),

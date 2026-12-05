@@ -257,7 +257,9 @@ pub fn apply(paths: &AvPaths) -> SelfProtection {
 /// where an operator aims this at something else, and it is a command a person
 /// runs rather than something a client can ask the service for.
 pub fn protect_process() -> Result<process::Protection, String> {
-    process::protect_current_process()
+    // Service policy: administrators can query but not terminate. This is
+    // deliberately stricter than `wenle protect apply` on a CLI/GUI process.
+    process::protect_current_service()
 }
 
 /// Rewrite the DACL of every directory the product owns.

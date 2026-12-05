@@ -198,20 +198,33 @@ pub fn is_our_image(field: &[u8]) -> bool {
 /// `wenle.exe\0\0\0\0\0\0` — comparing only the nine meaningful bytes would
 /// also match a fifteen-character name whose head is `wenle.exe`.
 fn holds_name(field: &[u8], name: &[u8]) -> bool {
-    let mut i = 0;
-    while i < IMAGE_NAME_BYTES {
-        let wanted = if i < name.len() { name[i] } else { 0 };
-        // A `field` longer than the kernel's field is not something the kernel
-        // produces; reading it as NUL-padded to `IMAGE_NAME_BYTES` is the
-        // honest reading of a caller that passed too much, and it makes the
-        // comparison fail rather than the function panic.
-        let held = if i < field.len() { field[i] } else { 0 };
-        if !ascii_fold_eq(wanted, held) {
-            return false;
-        }
-        i += 1;
+    // `ImageFileName` is a fixed array: a short name is NUL padded, and a long
+    // name is cut to the width of the field. Read what the field actually
+    // holds, then compare that prefix with the full shipped name. The old
+    // implementation compared every one of the 15 slots against the full name,
+    // so `wenle-av-service.exe` (19 bytes) failed whenever the kernel stored
+    // `wenle-av-servic` followed by its NUL. That is exactly the service
+    // process, and it is why Task Manager could still end it while the CLI
+    // (`wenle.exe`, short) was protected.
+    let end = field
+        .iter()
+        .take(IMAGE_NAME_BYTES)
+        .position(|byte| *byte == 0)
+        .unwrap_or(IMAGE_NAME_BYTES.min(field.len()));
+    let held = &field[..end];
+    // A NUL means the name ended; everything after it must be zero padding.
+    // `wenle.exe\0X` is not `wenle.exe`, and treating it as one would let a
+    // longer name through on its first NUL.
+    let tail = &field[end..IMAGE_NAME_BYTES.min(field.len())];
+    if tail.iter().any(|byte| *byte != 0) {
+        return false;
     }
-    true
+    if held.is_empty() || held.len() > name.len() {
+        return false;
+    }
+    held.iter()
+        .zip(name.iter())
+        .all(|(left, right)| ascii_fold_eq(*left, *right))
 }
 
 /// `A` and `a` are the same letter; nothing else is folded.

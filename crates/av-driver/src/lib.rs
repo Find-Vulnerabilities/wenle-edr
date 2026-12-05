@@ -3240,29 +3240,11 @@ unsafe fn protect_handle(
         return OB_PREOP_SUCCESS;
     }
 
-    // SAFETY: no preconditions; returns a referenced `EPROCESS` that outlives
-    // the calls below.
-    let current = unsafe { wdk_sys::ntddk::IoGetCurrentProcess() };
-    // SAFETY: `current` is the calling process, which is alive for the duration
-    // of the call. The returned reference is released on both paths below,
-    // which is the whole reason it is taken into a local first.
-    let token = unsafe { wdk_sys::ntddk::PsReferencePrimaryToken(current) };
-    if token.is_null() {
-        // No primary token to ask about. Allowing is the answer that cannot
-        // break a machine: a handle open that this driver cannot classify is
-        // not a handle open it may refuse.
-        return OB_PREOP_SUCCESS;
-    }
-    // SAFETY: `token` is the reference just taken.
-    let admin = unsafe { wdk_sys::ntddk::SeTokenIsAdmin(token) };
-    // SAFETY: `token` is the reference just taken, and this is its single
-    // release -- `PsReferencePrimaryToken` hands back a counted reference and
-    // leaking one per handle open would be a leak on the busiest path on the
-    // machine.
-    unsafe { wdk_sys::ntddk::PsDereferencePrimaryToken(token) };
-    if admin != 0 {
-        return OB_PREOP_SUCCESS;
-    }
+    // SYSTEM is exempt above. Administrators deliberately are not: the
+    // service policy requires Task Manager not to end the product, and an
+    // administrator token carries SeDebugPrivilege, which bypasses a process
+    // DACL but cannot bypass this handle callback. SYSTEM (and a kernel
+    // attacker, which no driver can stop) remains outside this check.
 
     if info.Parameters.is_null() {
         // Not a case the header allows for a handle create, and checked rather
