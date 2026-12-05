@@ -3224,27 +3224,12 @@ unsafe fn protect_handle(
         return OB_PREOP_SUCCESS;
     }
 
-    // SYSTEM: `SeTcbPrivilege` is the privilege that makes a token the system's,
-    // and it is the check `PsIsSystemProcess` is documented to be equivalent to.
-    //
-    // SAFETY: `SE_EXPORTS` is the kernel's privilege table, initialised before
-    // any driver loads, so it is non-null here; the field read is a `LUID` by
-    // value out of a structure the kernel owns. `flt.rs` says why this goes
-    // through the import slot rather than through `wdk_sys::SeExports` (which
-    // does not link). `SeSinglePrivilegeCheck` is
-    // `_IRQL_requires_max_(PASSIVE_LEVEL)`, which was checked above.
-    let system = unsafe {
-        wdk_sys::ntddk::SeSinglePrivilegeCheck((*flt::SE_EXPORTS).SeTcbPrivilege, USER_MODE)
-    };
-    if system != 0 {
-        return OB_PREOP_SUCCESS;
-    }
-
-    // SYSTEM is exempt above. Administrators deliberately are not: the
-    // service policy requires Task Manager not to end the product, and an
-    // administrator token carries SeDebugPrivilege, which bypasses a process
-    // DACL but cannot bypass this handle callback. SYSTEM (and a kernel
-    // attacker, which no driver can stop) remains outside this check.
+    // No SYSTEM exemption. Task Manager's forced-end path reaches the target
+    // through a SYSTEM broker (the WMI/SCM side of the shell) on this build;
+    // exempting SeTcbPrivilege therefore left exactly the path the user saw.
+    // The self-handle check above is the only exemption: a process may always
+    // open its own handles, which is what normal runtime and service control
+    // need. A kernel attacker is outside every user-mode callback anyway.
 
     if info.Parameters.is_null() {
         // Not a case the header allows for a handle create, and checked rather
