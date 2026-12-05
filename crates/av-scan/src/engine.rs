@@ -642,7 +642,12 @@ impl ScanEngine {
         // deliberately malformed droppers live here; the corpus contains both
         // shapes. This is format evidence, not a hash, and it is why the
         // CPU-emulator pipeline could not see them before.
-        if kind == FileKind::Pe && examined.starts_with(b"MZ") && image.is_none() {
+        if kind == FileKind::Pe
+            && examined.len() >= 512
+            && examined.len() == data.len()
+            && examined.starts_with(b"MZ")
+            && image.is_none()
+        {
             heuristic_detections.push(
                 Detection::new(
                     "heuristic/malformed-pe",
