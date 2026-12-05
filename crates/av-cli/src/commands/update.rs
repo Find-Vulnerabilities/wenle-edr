@@ -58,6 +58,37 @@ const PUBKEY_FILE: &str = "update-pubkey.hex";
 /// Security floor for this source tree. Production raises this with each
 /// security release; test packages use 1.
 const MIN_SECURITY_EPOCH: u64 = 1;
+/// The watchdog skips while this exists; update apply owns it across stop.
+const UPDATE_LOCK: &str = "update.lock";
+
+struct UpdateLock {
+    path: std::path::PathBuf,
+}
+
+impl Drop for UpdateLock {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_file(&self.path);
+    }
+}
+
+fn acquire_update_lock(data_dir: &Path) -> Result<UpdateLock, String> {
+    let path = data_dir.join(UPDATE_LOCK);
+    if path.exists() {
+        let fresh = std::fs::metadata(&path)
+            .and_then(|metadata| metadata.modified())
+            .ok()
+            .and_then(|modified| modified.elapsed().ok())
+            .map(|age| age < std::time::Duration::from_secs(30 * 60))
+            .unwrap_or(false);
+        if fresh {
+            return Err("another update owns update.lock".to_string());
+        }
+        let _ = std::fs::remove_file(&path);
+    }
+    std::fs::write(&path, format!("pid={}\n", std::process::id()))
+        .map_err(|error| format!("creating update.lock: {error}"))?;
+    Ok(UpdateLock { path })
+}
 
 /// One line of a *remote* manifest: the digest, the name, and where to get it.
 ///
@@ -556,6 +587,13 @@ fn apply_command(dir: &Path, context: &Context) -> Result<Exit> {
     }
 
     let install_dir = context.paths.install_dir.clone();
+    let _update_lock = match acquire_update_lock(&context.paths.data_dir) {
+        Ok(lock) => lock,
+        Err(error) => {
+            output::error(&format!("cannot start the update: {error}"));
+            return Ok(Exit::Failure);
+        }
+    };
     output::heading("Update");
     println!("  package:      {}", dir.display());
     println!("  installation: {}", install_dir.display());
@@ -917,6 +955,15 @@ d2a84f4b8b650937ec8f73cd8be2c74add5a911ba64df27458ed8229da804a26  wenle.exe
         .unwrap();
         let error = verify_release(dir.path(), install.path()).expect_err("downgrade");
         assert!(error.contains("refusing downgrade"), "{error}");
+    }
+
+    #[test]
+    fn update_lock_excludes_a_second_updater() {
+        let dir = tempfile::tempdir().expect("temp");
+        let first = acquire_update_lock(dir.path()).expect("first lock");
+        assert!(acquire_update_lock(dir.path()).is_err());
+        drop(first);
+        acquire_update_lock(dir.path()).expect("lock after release");
     }
 
     #[test]

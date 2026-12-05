@@ -320,6 +320,30 @@ function Invoke-Install {
             Write-Log 'service STOP/CHANGE_CONFIG/DELETE/WRITE_DAC/WRITE_OWNER denied to administrators and interactive users'
         }
 
+        # Watchdog: start the service again if it is cleanly stopped. This is
+        # deliberately a SYSTEM scheduled task rather than another service:
+        # it is user-mode deterrence, not a PPL/ELAM boundary. `service ensure`
+        # skips while update.lock exists, so an update's stop/replace/start is
+        # not raced by the watchdog.
+        try {
+            $watchdogName = 'WenleAvWatchdog'
+            $watchdogExe = Join-Path $InstallDir 'wenle.exe'
+            $watchdogAction = New-ScheduledTaskAction -Execute $watchdogExe -Argument 'service ensure' -WorkingDirectory $InstallDir
+            $watchdogStartup = New-ScheduledTaskTrigger -AtStartup
+            $watchdogRepeat = New-ScheduledTaskTrigger -Once -At ((Get-Date).AddMinutes(1)) `
+                -RepetitionInterval (New-TimeSpan -Minutes 1) `
+                -RepetitionDuration (New-TimeSpan -Days 3650)
+            $watchdogPrincipal = New-ScheduledTaskPrincipal -UserId 'SYSTEM' -LogonType ServiceAccount -RunLevel Highest
+            $watchdogSettings = New-ScheduledTaskSettingsSet -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries `
+                -StartWhenAvailable -MultipleInstances IgnoreNew -ExecutionTimeLimit (New-TimeSpan -Minutes 2)
+            Register-ScheduledTask -TaskName $watchdogName -Action $watchdogAction `
+                -Trigger @($watchdogStartup, $watchdogRepeat) -Principal $watchdogPrincipal `
+                -Settings $watchdogSettings -Force | Out-Null
+            Write-Log 'watchdog scheduled task installed (SYSTEM, every minute)'
+        } catch {
+            Write-Log ("could not install the watchdog task: " + $_.Exception.Message) 'WARN'
+        }
+
         $driver = Get-Service -Name WenleAvFilter -ErrorAction SilentlyContinue
         if (-not $driver) {
             Write-Log 'installing the kernel driver'

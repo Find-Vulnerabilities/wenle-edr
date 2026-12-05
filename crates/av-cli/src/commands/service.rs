@@ -72,6 +72,7 @@ pub fn run(command: &ServiceCommand, globals: &Globals, context: &Context) -> Re
         ServiceCommand::Install { binary } => install(binary.as_deref(), globals, context),
         ServiceCommand::Remove => remove(globals),
         ServiceCommand::Start => start(globals),
+        ServiceCommand::Ensure => ensure(context),
         ServiceCommand::Stop => stop(globals),
         ServiceCommand::Status { json } => status(*json, globals),
     }
@@ -229,6 +230,60 @@ fn hint(state: ScmState) {
 ///
 /// Both, always, and neither reconciled into the other. See this module's
 /// documentation for the two cases where they disagree and both are right.
+/// The watchdog entry point: start the service if it is stopped, but never
+/// race an update that is deliberately stopping/replacing it.
+fn ensure(context: &Context) -> Result<Exit> {
+    let lock = context.paths.data_dir.join("update.lock");
+    if lock.exists() {
+        let fresh = std::fs::metadata(&lock)
+            .and_then(|metadata| metadata.modified())
+            .ok()
+            .and_then(|modified| modified.elapsed().ok())
+            .map(|age| age < Duration::from_secs(30 * 60))
+            .unwrap_or(false);
+        if fresh {
+            println!("  update in progress; not starting the service");
+            return Ok(Exit::Clean);
+        }
+        let _ = std::fs::remove_file(&lock);
+    }
+
+    match install::state()? {
+        ScmState::Running => {
+            println!("  {} is already running", install::SERVICE_NAME);
+            Ok(Exit::Clean)
+        }
+        ScmState::Stopped => {
+            let outcome = install::start()?;
+            match outcome {
+                StartOutcome::Started => {
+                    println!("  watchdog started {}", install::SERVICE_NAME)
+                }
+                StartOutcome::AlreadyRunning => {
+                    println!("  {} started between checks", install::SERVICE_NAME)
+                }
+            }
+            Ok(Exit::Clean)
+        }
+        ScmState::StopPending => {
+            println!("  {} is still stopping; the next watchdog pass will retry", install::SERVICE_NAME);
+            Ok(Exit::Clean)
+        }
+        ScmState::NotInstalled => {
+            println!("  {} is not installed", install::SERVICE_NAME);
+            Ok(Exit::Failure)
+        }
+        ScmState::Paused
+        | ScmState::PausePending
+        | ScmState::StartPending
+        | ScmState::ContinuePending
+        | ScmState::Unrecognised(_) => {
+            println!("  {} is in a transient state", install::SERVICE_NAME);
+            Ok(Exit::Clean)
+        }
+    }
+}
+
 fn status(json: bool, globals: &Globals) -> Result<Exit> {
     let scm = install::state()?;
     let asked = ask_the_service();

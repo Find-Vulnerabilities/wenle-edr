@@ -30,6 +30,33 @@ restore/ownership rights or SYSTEM/offline access can still replace the ACL or
 the binaries. This is tamper deterrence, not a security boundary against
 Administrator.
 
+## P3: user-mode watchdog and tamper response
+
+The service already has the process/directory DACL repair and manifest hash
+checks (`av-service::tamper`, `selfprotect`). This change adds the missing
+availability piece:
+
+```text
+WenleAvWatchdog scheduled task
+  runs as SYSTEM
+  at startup and every minute
+  executes: wenle.exe service ensure
+```
+
+`service ensure`:
+
+```text
+running        -> no-op
+stopped        -> start the service
+stop pending   -> wait for the next pass
+update.lock    -> skip, so watchdog does not race stop/replace/start
+```
+
+`update apply` acquires `update.lock` before it stops the service and removes it
+on every exit path. A lock older than 30 minutes is treated as stale and may be
+reclaimed. The watchdog is user-mode deterrence: an administrator can disable
+the task, and a SYSTEM/offline attacker is still outside this model.
+
 ## P1/P2: signed release and version floor
 
 `wenle update apply` now requires, before it stops the service or backs anything

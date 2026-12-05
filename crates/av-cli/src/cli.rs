@@ -861,6 +861,11 @@ pub enum ServiceCommand {
     ///
     /// Needs administrator rights. Succeeds if it is already running.
     Start,
+    /// Start the service if it is stopped, unless an update is in progress.
+    ///
+    /// Intended for the SYSTEM watchdog scheduled task. It is a no-op when the
+    /// service is running and refuses to race an update's stop/replace/start.
+    Ensure,
     /// Ask the Service Control Manager to stop the service.
     ///
     /// Needs administrator rights. Succeeds if it is not running.
