@@ -637,6 +637,22 @@ impl ScanEngine {
             true => heuristics::evaluate(examined, image.as_ref(), &self.heuristics),
             false => Vec::new(),
         };
+        // An `.exe` that starts with MZ but has no parseable PE header is not
+        // a Windows image the emulator can ever load. DOS/NE-era viruses and
+        // deliberately malformed droppers live here; the corpus contains both
+        // shapes. This is format evidence, not a hash, and it is why the
+        // CPU-emulator pipeline could not see them before.
+        if kind == FileKind::Pe && examined.starts_with(b"MZ") && image.is_none() {
+            heuristic_detections.push(
+                Detection::new(
+                    "heuristic/malformed-pe",
+                    "The file announces an MZ executable but has no readable PE header.",
+                    Severity::High,
+                    DetectionSource::Heuristic,
+                )
+                .with_score(120),
+            );
+        }
         // Read as a script when the path says so, and also when it is text
         // under an extension that is not a known data type: renaming a `.ps1`
         // to `.avdb` must not take it out of the script reader. The exclusion
