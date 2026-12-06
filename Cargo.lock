@@ -650,6 +650,7 @@ name = "av-gui"
 version = "1.0.0"
 dependencies = [
  "av-archive",
+ "av-auth",
  "av-core",
  "av-fs",
  "av-integration",
@@ -668,6 +669,7 @@ dependencies = [
  "parking_lot",
  "rayon",
  "rfd",
+ "ring",
  "serde",
  "serde_json",
  "tempfile",
