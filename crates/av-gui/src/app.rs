@@ -1473,6 +1473,13 @@ impl GuiApp {
             .unwrap_or(0)
             + 120;
         let message = av_service::config_auth::message(&base, &nonce, expires, &json);
+        if !windows_hello_ready() {
+            return Err(
+                "Windows Hello is unavailable (the biometric service is not running); \
+                 start it and try again"
+                    .to_string(),
+            );
+        }
         let signature = av_auth::sign(&message)?;
 
         let connection = PipeConnection::connect_to(&self.service_pipe)
@@ -7363,6 +7370,33 @@ rule a_window_has_something_to_scan_with {
         app.drain_later_launches(&ctx);
         assert!(!app.state.is_running());
     }
+}
+
+/// Check the Windows Hello backend without entering the blocking consent API.
+/// A stopped `WbioSrvc` is what used to freeze the window inside
+/// `UserConsentVerifier`; surface it as a message instead.
+fn windows_hello_ready() -> bool {
+    use std::process::Command;
+    let running = || {
+        Command::new("sc.exe")
+            .args(["query", "WbioSrvc"])
+            .output()
+            .map(|output| String::from_utf8_lossy(&output.stdout).contains("RUNNING"))
+            .unwrap_or(false)
+    };
+    if running() {
+        return true;
+    }
+    let _ = Command::new("sc.exe")
+        .args(["start", "WbioSrvc"])
+        .output();
+    for _ in 0..20 {
+        std::thread::sleep(Duration::from_millis(250));
+        if running() {
+            return true;
+        }
+    }
+    false
 }
 
 fn hex(bytes: &[u8]) -> String {
