@@ -27,6 +27,7 @@ members = [
     "crates/av-guard",
     "crates/av-integration",
     "crates/av-amsi",
+    "crates/av-auth",
 ]
 
 # The kernel driver lives in its own workspace (see crates/av-driver) because it
@@ -61,6 +62,7 @@ default-members = [
     "crates/av-guard",
     "crates/av-integration",
     "crates/av-amsi",
+    "crates/av-auth",
 ]
 
 [workspace.package]
