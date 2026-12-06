@@ -167,6 +167,7 @@ pub mod scan;
 pub mod scm;
 pub mod selfprotect;
 pub mod single;
+pub mod stop_auth;
 pub mod tamper;
 pub mod verdict_cache;
 pub mod terminate;

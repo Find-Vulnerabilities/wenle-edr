@@ -186,11 +186,11 @@ pub struct StatusFields {
 pub fn status_fields(state: ServiceState, previous_checkpoint: u32) -> StatusFields {
     let (current_state, controls_accepted, pending) = match state {
         ServiceState::Starting => (STATE_START_PENDING, ACCEPT_NONE, true),
-        // STOP is deliberately not advertised. The service must remain up
-        // while the product is protecting the machine; a normal machine
-        // shutdown still gets the clean SHUTDOWN path. A caller that ignores
-        // the advertised mask and sends STOP gets CANNOT_ACCEPT_CTRL below.
-        ServiceState::Running => (STATE_RUNNING, ACCEPT_SHUTDOWN, false),
+        // STOP must be advertised for the signed authorization path: SCM only
+        // sends controls listed here. The handler is the gate: STOP without a
+        // valid Windows Hello signature is answered with CANNOT_ACCEPT_CTRL.
+        // A normal machine shutdown still uses the clean SHUTDOWN arm.
+        ServiceState::Running => (STATE_RUNNING, ACCEPT_STOP | ACCEPT_SHUTDOWN, false),
         ServiceState::Stopping => (STATE_STOP_PENDING, ACCEPT_NONE, true),
         ServiceState::Stopped => (STATE_STOPPED, ACCEPT_NONE, false),
     };
@@ -471,14 +471,36 @@ unsafe extern "system" fn control_handler(
             NO_ERROR
         }
         HandlerAction::Refuse => {
-            log::warn!("the service manager asked the protected service to stop; refusing");
-            // ERROR_SERVICE_CANNOT_ACCEPT_CTRL
-            1052
+            // SCM sends STOP because the status advertised it. The signed
+            // authorization file is the actual gate; consume it once.
+            if authorized_stop() {
+                if !context.is_null() {
+                    // SAFETY: the context is the stop flag registered by
+                    // `service_main`, exactly as in the Stop arm above.
+                    let stop = unsafe { &*(context as *const AtomicBool) };
+                    stop.store(true, Ordering::SeqCst);
+                }
+                log::info!("a Windows Hello-authorized stop was accepted");
+                NO_ERROR
+            } else {
+                log::warn!("an unauthorized stop was refused");
+                // ERROR_SERVICE_CANNOT_ACCEPT_CTRL
+                1052
+            }
         }
         // Nothing to do: see `HandlerAction::Interrogate`.
         HandlerAction::Interrogate => NO_ERROR,
         HandlerAction::Unsupported => crate::win32::ERROR_CALL_NOT_IMPLEMENTED,
     }
+}
+
+/// Consume the one-shot Windows Hello authorization, if the service has
+/// finished startup far enough to know its data directory.
+fn authorized_stop() -> bool {
+    STARTUP
+        .get()
+        .map(|startup| crate::stop_auth::consume(&startup.paths.data_dir))
+        .unwrap_or(false)
 }
 
 /// `NO_ERROR`.
@@ -640,12 +662,11 @@ mod tests {
             status_fields(ServiceState::Starting, 0).controls_accepted,
             ACCEPT_NONE
         );
-        // Only shutdown while running. A protection service that advertises
-        // STOP can be stopped by an administrator through SCM even while its
-        // process handles are denied; the product keeps the service up.
+        // STOP is advertised for the signed Windows Hello path; the handler
+        // consumes the authorization file and refuses everything else.
         assert_eq!(
             status_fields(ServiceState::Running, 0).controls_accepted,
-            ACCEPT_SHUTDOWN
+            ACCEPT_STOP | ACCEPT_SHUTDOWN
         );
         assert_eq!(
             status_fields(ServiceState::Stopping, 0).controls_accepted,

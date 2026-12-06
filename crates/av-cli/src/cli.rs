@@ -123,6 +123,27 @@ pub enum Command {
     /// force in its place. Every other command needs a configuration and stops
     /// when it cannot have one.
     Config(ConfigArgs),
+    /// Windows Hello/TPM authorization for stopping the protected service.
+    Auth(AuthArgs),
+}
+
+/// The `auth` subcommand's arguments.
+#[derive(Debug, ClapArgs)]
+pub struct AuthArgs {
+    #[command(subcommand)]
+    pub command: AuthCommand,
+}
+
+/// What can be asked of the TPM/Windows Hello authorization key.
+#[derive(Debug, Subcommand)]
+pub enum AuthCommand {
+    /// Create the non-exportable TPM key and publish its public key.
+    Setup,
+    /// Sign a one-shot STOP authorization with Windows Hello and stop the
+    /// service.
+    Stop,
+    /// Report the public key and whether this build enforces Hello.
+    Status,
 }
 
 /// The `config` command's arguments.

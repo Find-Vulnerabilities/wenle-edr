@@ -558,6 +558,7 @@ version = "1.0.0"
 dependencies = [
  "anyhow",
  "av-archive",
+ "av-auth",
  "av-core",
  "av-driver-proto",
  "av-fs",
@@ -862,6 +863,7 @@ version = "1.0.0"
 dependencies = [
  "anyhow",
  "av-amsi",
+ "av-auth",
  "av-authenticode",
  "av-behaviour",
  "av-core",

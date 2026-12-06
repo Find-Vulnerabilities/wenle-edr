@@ -26,6 +26,7 @@ mlua = { version = "0.9", features = ["lua54", "vendored"] }
 # its own updates is a product whose updates a proxy can rewrite.
 ureq = "2.10"
 av-core.workspace = true
+av-auth.workspace = true
 av-rules.workspace = true
 av-archive.workspace = true
 sha2.workspace = true

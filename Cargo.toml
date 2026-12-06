@@ -75,6 +75,7 @@ authors = ["Wenle Antivirus Contributors"]
 repository = "https://github.com/wenle/wenle-av"
 
 [workspace.dependencies]
+av-auth = { path = "crates/av-auth" }
 # --- error handling -----------------------------------------------------------
 thiserror = "2"
 anyhow = "1"
