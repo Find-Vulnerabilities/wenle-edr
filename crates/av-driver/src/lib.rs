@@ -2062,6 +2062,19 @@ unsafe extern "system" fn create_pre_operation(
         // SAFETY: `data` is the live callback data and a create pre-operation
         // runs at PASSIVE_LEVEL, which the name query requires.
         if let Some(units) = unsafe { operation_file_dos_path(data, &mut blocked_path) } {
+            // An execution open of the product's own image (or a Windows
+            // image) must not be refused by the protected-original read state.
+            // The service itself is started exactly this way; without this
+            // fast path SCM gets 7000 Access denied and the watchdog cannot
+            // revive it.
+            if units > 0
+                && wanted & FILE_EXECUTE != 0
+                && wanted & flt::WRITES == 0
+                && is_fast_allow_image(&blocked_path[..units])
+            {
+                bump(C_ALLOWED);
+                return FLT_PREOP_SUCCESS_NO_CALLBACK;
+            }
             if units > 0 && is_protected_original(&blocked_path[..units]) {
                 // Pending-mode denies reads and execution but lets the writer
                 // finish the download. Deny-all is the quarantine state.
