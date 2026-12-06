@@ -1107,7 +1107,26 @@ impl Host {
                 Reply::Config(Box::new(config::report(&self.loaded))),
                 Vec::new(),
             ),
-            Request::ConfigSet { config } => self.set_config(config),
+            // Unsigned writes are refused in production: the only configuration
+            // path is the Windows Hello-authorized ConfigSetSigned below. The
+            // in-process tests still drive set_config directly.
+            Request::ConfigSet { config } => {
+                #[cfg(test)]
+                {
+                    self.set_config(config)
+                }
+                #[cfg(not(test))]
+                {
+                    let _ = config;
+                    (
+                        Reply::Refused {
+                            reason: "configuration changes require Windows Hello authorization"
+                                .to_string(),
+                        },
+                        Vec::new(),
+                    )
+                }
+            }
             Request::ConfigSetSigned {
                 config,
                 base_digest,

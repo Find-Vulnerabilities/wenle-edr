@@ -2147,7 +2147,7 @@ impl GuiApp {
         if !config.general.exclusions.iter().any(|held| held == path) {
             config.general.exclusions.push(path.to_path_buf());
         }
-        match config.save(&self.paths.config_file) {
+        match self.apply_settings_signed(&config) {
             Ok(()) => {
                 self.config = config;
                 self.settings.note_exclusion(path);
@@ -2155,10 +2155,8 @@ impl GuiApp {
             }
             Err(error) => {
                 log::warn!(
-                    "the path {} was allowed for this window, but the exclusion could not be \
-                     written to {}: {error}",
-                    path.display(),
-                    self.paths.config_file.display()
+                    "the path {} could not be permanently allowed: {error}",
+                    path.display()
                 );
                 false
             }
