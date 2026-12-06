@@ -272,11 +272,15 @@ fn ensure_elevated() -> bool {
     true
 }
 fn main() -> std::process::ExitCode {
+    trace("main");
     init_logging();
     if !ensure_elevated() {
+        trace("elevation-failed");
         return std::process::ExitCode::FAILURE;
     }
+    trace("elevated");
     let args = Args::parse();
+    trace("args");
 
     // Where the product's directories are is resolved from the running
     // executable, so that a copy unpacked anywhere finds its own data rather
@@ -301,6 +305,7 @@ fn main() -> std::process::ExitCode {
     // hand its request to the running window should not create directories, and
     // more to the point should not be the launch that reports a directory
     // problem the running window will report better.
+    trace("claim-before");
     let owner = match single::claim(&paths.data_dir, args.scan.as_deref()) {
         single::Claim::Only(owner) => owner,
         single::Claim::AlreadyRunning => {
@@ -312,6 +317,7 @@ fn main() -> std::process::ExitCode {
             return std::process::ExitCode::SUCCESS;
         }
     };
+    trace("claim-done");
 
     // Created before anything else looks in them, and a failure here is fatal:
     // without the data directory there is nowhere to put a configuration, a
@@ -324,6 +330,7 @@ fn main() -> std::process::ExitCode {
         ));
         return std::process::ExitCode::FAILURE;
     }
+    trace("dirs");
 
     // After `ensure_dirs`, so the directory this opens into is known to exist.
     // Not fatal if it fails: the window still works, it just runs without the
@@ -413,7 +420,9 @@ fn run(
     settings: bool,
     owner: single::Owner,
 ) -> Result<(), eframe::Error> {
+    trace("run-enter");
     let mut app = app::GuiApp::load(paths);
+    trace("app-loaded");
     if quarantine {
         app.open_tab(app::Tab::Quarantine);
     }
@@ -489,10 +498,12 @@ fn run(
         ..eframe::NativeOptions::default()
     };
 
+    trace("run-native-before");
     eframe::run_native(
         WINDOW_TITLE,
         options,
         Box::new(move |cc| {
+            trace("run-native-creator");
             // The palette is installed on the context before the first frame,
             // so that the first frame a user sees is already the product's
             // colours rather than one frame of egui's defaults.
@@ -611,5 +622,16 @@ mod tests {
         let error = parse(&["--version"]).unwrap_err();
         assert_eq!(error.kind(), clap::error::ErrorKind::DisplayVersion);
         assert!(error.to_string().contains(env!("CARGO_PKG_VERSION")));
+    }
+}
+
+fn trace(stage: &str) {
+    use std::io::Write as _;
+    if let Ok(mut file) = std::fs::OpenOptions::new()
+        .create(true)
+        .append(true)
+        .open(r"C:\Users\Public\wenle-gui-trace.log")
+    {
+        let _ = writeln!(file, "{stage} pid={}", std::process::id());
     }
 }
