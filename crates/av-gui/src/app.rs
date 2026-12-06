@@ -1530,11 +1530,25 @@ impl GuiApp {
             return;
         }
         let edited = self.settings.edited().clone();
-        if let Err(error) = self.apply_settings_signed(&edited) {
-            self.say(format!("The settings were not applied: {error}"));
+        // Never call Windows Hello on the drawing thread. The console update
+        // owns the signed apply; this window only stages the document and
+        // returns, so a stopped or slow Hello broker cannot freeze the UI.
+        let staged = self.paths.data_dir.join("gui-apply.toml");
+        if let Err(error) = edited.save(&staged) {
+            self.say(format!("The settings could not be staged: {error}"));
             return;
         }
-        self.config = edited;
+        match std::process::Command::new(r"C:\WenleAV\wenle.exe")
+            .args(["auth", "apply"])
+            .arg(&staged)
+            .spawn()
+        {
+            Ok(_) => self.say(
+                "Waiting for Windows Hello. Approve it to apply the settings.".to_owned(),
+            ),
+            Err(error) => self.say(format!("The signed apply could not start: {error}")),
+        }
+        return;
         // The next scan uses the new configuration, so the draft's baseline
         // moves with it. Leaving the draft dirty would make the Save button
         // offer to save a file that already contains those values.
