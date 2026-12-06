@@ -1534,6 +1534,13 @@ impl GuiApp {
             return;
         }
         let edited = self.settings.edited().clone();
+        if !windows_hello_ready() {
+            self.say(
+                "Windows Hello is not available: the biometric service could not be started."
+                    .to_owned(),
+            );
+            return;
+        }
         // Never call Windows Hello on the drawing thread. The console update
         // owns the signed apply; this window only stages the document and
         // returns, so a stopped or slow Hello broker cannot freeze the UI.
@@ -2182,6 +2189,10 @@ impl GuiApp {
         // Same non-blocking rule as Settings Save: stage the document, spawn
         // the signed apply, and return. The in-memory allow is effective now;
         // the signed write completes in the background.
+        if !windows_hello_ready() {
+            log::warn!("the exclusion could not be authorized: Windows Hello is unavailable");
+            return false;
+        }
         let staged = self.paths.data_dir.join("gui-exclusion.toml");
         if let Err(error) = config.save(&staged) {
             log::warn!("the exclusion could not be staged: {error}");
