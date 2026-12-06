@@ -1108,6 +1108,24 @@ impl Host {
                 Vec::new(),
             ),
             Request::ConfigSet { config } => self.set_config(config),
+            Request::ConfigSetSigned {
+                config,
+                base_digest,
+                nonce,
+                expires,
+                signature,
+            } => match crate::config_auth::verify(
+                &self.paths.data_dir,
+                &self.loaded.config,
+                config,
+                base_digest,
+                nonce,
+                *expires,
+                signature,
+            ) {
+                Ok(()) => self.set_config(config),
+                Err(reason) => (Reply::Refused { reason }, Vec::new()),
+            },
             Request::RealtimeSet { enabled } => {
                 (Reply::Realtime(self.set_realtime(*enabled)), Vec::new())
             }

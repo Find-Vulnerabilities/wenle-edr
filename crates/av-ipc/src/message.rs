@@ -300,6 +300,25 @@ pub enum Request {
         /// The document to write.
         config: Box<AvConfig>,
     },
+    /// Replace the configuration after a Windows Hello/TPM authorization.
+    ///
+    /// The signed message binds the caller's view of the current document
+    /// (`base_digest`), a one-shot nonce and a short expiry to the exact
+    /// serialized document, so a signed apply cannot be replayed over a newer
+    /// configuration or used to change a different setting.
+    ConfigSetSigned {
+        /// The document to write.
+        config: Box<AvConfig>,
+        /// SHA-256 of the configuration the caller edited, lower-case hex.
+        base_digest: String,
+        /// Random one-shot nonce, lower-case hex.
+        nonce: String,
+        /// Unix expiry, at most two minutes ahead.
+        expires: u64,
+        /// ECDSA P-256 signature over the authorization message, lower-case
+        /// hex.
+        signature: String,
+    },
     /// Turn the user-mode filesystem watcher on or off.
     ///
     /// A narrower switch than [`Request::ConfigSet`] on purpose: a user
@@ -327,6 +346,7 @@ impl Request {
             Request::QuarantineAllow { .. } => RequestKind::QuarantineAllow,
             Request::ConfigGet => RequestKind::ConfigGet,
             Request::ConfigSet { .. } => RequestKind::ConfigSet,
+            Request::ConfigSetSigned { .. } => RequestKind::ConfigSetSigned,
             Request::RealtimeSet { .. } => RequestKind::RealtimeSet,
         }
     }
@@ -351,7 +371,9 @@ impl Request {
             Request::QuarantineRestore { .. }
             | Request::QuarantineDelete { .. }
             | Request::QuarantineAllow { .. } => ReplyKind::QuarantineChange,
-            Request::ConfigGet | Request::ConfigSet { .. } => ReplyKind::Config,
+            Request::ConfigGet | Request::ConfigSet { .. } | Request::ConfigSetSigned { .. } => {
+                ReplyKind::Config
+            }
             Request::RealtimeSet { .. } => ReplyKind::Realtime,
         }
     }
@@ -386,6 +408,8 @@ pub enum RequestKind {
     ConfigGet,
     /// [`Request::ConfigSet`].
     ConfigSet,
+    /// [`Request::ConfigSetSigned`].
+    ConfigSetSigned,
     /// [`Request::RealtimeSet`].
     RealtimeSet,
 }
@@ -405,6 +429,7 @@ impl RequestKind {
             RequestKind::QuarantineAllow => "quarantine-allow",
             RequestKind::ConfigGet => "config-get",
             RequestKind::ConfigSet => "config-set",
+            RequestKind::ConfigSetSigned => "config-set-signed",
             RequestKind::RealtimeSet => "realtime-set",
         }
     }
@@ -931,6 +956,13 @@ mod tests {
             Request::ConfigSet {
                 config: Box::new(AvConfig::default()),
             },
+            Request::ConfigSetSigned {
+                config: Box::new(AvConfig::default()),
+                base_digest: "00".repeat(32),
+                nonce: "11".repeat(32),
+                expires: 1,
+                signature: "22".repeat(64),
+            },
             Request::RealtimeSet { enabled: false },
         ]
     }
@@ -1089,6 +1121,21 @@ command_line: None,
             (
                 Request::ConfigSet {
                     config: Box::new(AvConfig::default()),
+                },
+                Reply::Config(Box::new(ConfigReport {
+                    config: Box::new(AvConfig::default()),
+                    load_error: None,
+                    unhonoured: Vec::new(),
+                    handled_elsewhere: Vec::new(),
+                })),
+            ),
+            (
+                Request::ConfigSetSigned {
+                    config: Box::new(AvConfig::default()),
+                    base_digest: "00".repeat(32),
+                    nonce: "11".repeat(32),
+                    expires: 1,
+                    signature: "22".repeat(64),
                 },
                 Reply::Config(Box::new(ConfigReport {
                     config: Box::new(AvConfig::default()),

@@ -504,6 +504,7 @@ fn changes_state(request: &Request) -> bool {
         | Request::QuarantineDelete { .. }
         | Request::QuarantineAllow { .. }
         | Request::ConfigSet { .. }
+        | Request::ConfigSetSigned { .. }
         | Request::RealtimeSet { .. } => true,
         // Asks a question.
         Request::Status
@@ -535,6 +536,7 @@ fn describe(request: &Request) -> &'static str {
         Request::QuarantineAllow { .. } => "QuarantineAllow",
         Request::ConfigGet => "ConfigGet",
         Request::ConfigSet { .. } => "ConfigSet",
+        Request::ConfigSetSigned { .. } => "ConfigSetSigned",
         Request::RealtimeSet { .. } => "RealtimeSet",
     }
 }

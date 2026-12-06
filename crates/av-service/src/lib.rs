@@ -150,6 +150,7 @@ pub mod network;
 pub mod allow;
 pub mod behaviour_log;
 pub mod config;
+pub mod config_auth;
 pub mod control;
 pub mod driver;
 pub mod engine;
