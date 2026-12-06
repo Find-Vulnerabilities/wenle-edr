@@ -52,8 +52,25 @@ pub fn ensure_key() -> Result<String, String> {
 pub fn sign(message: &[u8]) -> Result<Vec<u8>, String> {
     #[cfg(windows)]
     {
-        imp::request_hello()?;
-        imp::with_key(|key| imp::sign(key, message))
+        // `UserConsentVerifier` has no cancellation and can wait forever when
+        // the Hello/broker stack is wedged. Do it on a worker so this process
+        // can fail and exit instead of remaining as a zombie holding the next
+        // consent prompt.
+        let message = message.to_vec();
+        let (sender, receiver) = std::sync::mpsc::channel();
+        std::thread::spawn(move || {
+            let result = imp::request_hello()
+                .and_then(|()| imp::with_key(|key| imp::sign(key, &message)));
+            let _ = sender.send(result);
+        });
+        match receiver.recv_timeout(std::time::Duration::from_secs(45)) {
+            Ok(result) => result,
+            Err(_) => Err(
+                "Windows Hello did not respond within 45s; the biometric service or consent \
+                 broker is not available"
+                    .to_string(),
+            ),
+        }
     }
     #[cfg(not(windows))]
     {
