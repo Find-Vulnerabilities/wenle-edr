@@ -144,6 +144,11 @@ pub enum AuthCommand {
     Stop,
     /// Report the public key and whether this build enforces Hello.
     Status,
+    /// Sign and apply a whole configuration document with Windows Hello.
+    Apply {
+        /// The TOML document to apply.
+        file: std::path::PathBuf,
+    },
 }
 
 /// The `config` command's arguments.
