@@ -300,6 +300,9 @@ pub struct GuiApp {
     /// arrives while the window is running, and a right-click on a file is not
     /// something that only happens before the window opens.
     wakes: Option<crossbeam_channel::Receiver<crate::single::Wake>>,
+    /// A signed settings apply is running in a worker; the draft is locked
+    /// until it reports, so edits cannot race the document being signed.
+    settings_pending: Option<std::sync::mpsc::Receiver<(AvConfig, Result<(), String>)>>,
     /// Why the vault could not be opened, if it could not.
     vault_error: Option<String>,
     /// How the vault list is filtered and ordered.
@@ -396,6 +399,7 @@ impl GuiApp {
             allowed: Vec::new(),
             vault_events: None,
             wakes: None,
+        settings_pending: None,
             vault_error: None,
             vault_view: VaultView::default(),
             vault_selected: None,
@@ -1538,16 +1542,23 @@ impl GuiApp {
             self.say(format!("The settings could not be staged: {error}"));
             return;
         }
-        match std::process::Command::new(r"C:\WenleAV\wenle.exe")
-            .args(["auth", "apply"])
-            .arg(&staged)
-            .spawn()
-        {
-            Ok(_) => self.say(
-                "Waiting for Windows Hello. Approve it to apply the settings.".to_owned(),
-            ),
-            Err(error) => self.say(format!("The signed apply could not start: {error}")),
-        }
+        let (sender, receiver) = std::sync::mpsc::channel();
+        let edited_for_worker = edited;
+        let staged_for_worker = staged;
+        std::thread::spawn(move || {
+            let result = match std::process::Command::new(r"C:\WenleAV\wenle.exe")
+                .args(["auth", "apply"])
+                .arg(&staged_for_worker)
+                .output()
+            {
+                Ok(output) if output.status.success() => Ok(()),
+                Ok(output) => Err(String::from_utf8_lossy(&output.stderr).trim().to_string()),
+                Err(error) => Err(format!("the signed apply could not start: {error}")),
+            };
+            let _ = sender.send((edited_for_worker, result));
+        });
+        self.settings_pending = Some(receiver);
+        self.say("Waiting for Windows Hello. Settings are locked until it finishes.".to_owned());
         return;
         // The next scan uses the new configuration, so the draft's baseline
         // moves with it. Leaving the draft dirty would make the Save button
@@ -2225,6 +2236,26 @@ impl GuiApp {
     /// [`egui::Context`], which is the only way any of this is covered without
     /// a desktop.
     pub fn draw(&mut self, ctx: &egui::Context) {
+        if let Some(receiver) = &self.settings_pending {
+            match receiver.try_recv() {
+                Ok((edited, result)) => {
+                    self.settings_pending = None;
+                    match result {
+                        Ok(()) => {
+                            self.config = edited;
+                            self.settings.committed();
+                            self.say("Settings applied.".to_owned());
+                        }
+                        Err(error) => self.say(format!("The settings were not applied: {error}")),
+                    }
+                }
+                Err(std::sync::mpsc::TryRecvError::Empty) => {}
+                Err(std::sync::mpsc::TryRecvError::Disconnected) => {
+                    self.settings_pending = None;
+                    self.say("The signed apply worker stopped without a result.".to_owned());
+                }
+            }
+        }
         let now = Instant::now();
         // First, because it is the one thing here that decides whether this
         // frame exists at all: a close request is answered for one frame only,
@@ -3209,6 +3240,16 @@ impl GuiApp {
     }
 
     fn draw_settings(&mut self, ui: &mut egui::Ui, pending: &mut Pending) {
+        if self.settings_pending.is_some() {
+            ui.add_space(theme::Spacing::MD);
+            ui.label(theme::display("Waiting for Windows Hello"));
+            ui.add_space(theme::Spacing::XS);
+            ui.label(
+                "Settings are locked while the signed apply is running. Approving or cancelling \
+                 Windows Hello unlocks this page.",
+            );
+            return;
+        }
         ui.add_space(theme::Spacing::MD);
         ui.horizontal(|ui| {
             ui.vertical(|ui| {
