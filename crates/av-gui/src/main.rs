@@ -420,6 +420,19 @@ fn run(
     settings: bool,
     owner: single::Owner,
 ) -> Result<(), eframe::Error> {
+    use std::sync::atomic::{AtomicBool, Ordering};
+    static WINDOW_CREATED: AtomicBool = AtomicBool::new(false);
+    std::thread::spawn(|| {
+        for _ in 0..250 {
+            std::thread::sleep(std::time::Duration::from_millis(100));
+            if WINDOW_CREATED.load(Ordering::SeqCst) {
+                return;
+            }
+        }
+        // A process that never produced a window must not survive as an
+        // invisible owner that blocks every later launch.
+        std::process::exit(2);
+    });
     trace("run-enter");
     let mut app = app::GuiApp::load(paths);
     trace("app-loaded");
@@ -503,6 +516,7 @@ fn run(
         WINDOW_TITLE,
         options,
         Box::new(move |cc| {
+            WINDOW_CREATED.store(true, Ordering::SeqCst);
             trace("run-native-creator");
             // The palette is installed on the context before the first frame,
             // so that the first frame a user sees is already the product's

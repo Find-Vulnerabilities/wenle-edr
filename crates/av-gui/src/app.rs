@@ -1553,15 +1553,33 @@ impl GuiApp {
         let edited_for_worker = edited;
         let staged_for_worker = staged;
         std::thread::spawn(move || {
-            let result = match std::process::Command::new(r"C:\WenleAV\wenle.exe")
-                .args(["auth", "apply"])
-                .arg(&staged_for_worker)
-                .output()
-            {
-                Ok(output) if output.status.success() => Ok(()),
-                Ok(output) => Err(String::from_utf8_lossy(&output.stderr).trim().to_string()),
-                Err(error) => Err(format!("the signed apply could not start: {error}")),
-            };
+            let result = (|| -> Result<(), String> {
+                let mut child = std::process::Command::new(r"C:\WenleAV\wenle.exe")
+                    .args(["auth", "apply"])
+                    .arg(&staged_for_worker)
+                    .spawn()
+                    .map_err(|error| format!("the signed apply could not start: {error}"))?;
+                let deadline = Instant::now() + Duration::from_secs(60);
+                let status = loop {
+                    if let Some(status) = child
+                        .try_wait()
+                        .map_err(|error| format!("waiting for the signed apply: {error}"))?
+                    {
+                        break status;
+                    }
+                    if Instant::now() >= deadline {
+                        let _ = child.kill();
+                        let _ = child.wait();
+                        return Err("Windows Hello did not finish within 60s".to_string());
+                    }
+                    std::thread::sleep(Duration::from_millis(100));
+                };
+                if status.success() {
+                    Ok(())
+                } else {
+                    Err("the signed apply failed".to_string())
+                }
+            })();
             let _ = sender.send((edited_for_worker, result));
         });
         self.settings_pending = Some(receiver);
