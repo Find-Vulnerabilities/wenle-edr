@@ -186,7 +186,11 @@ pub struct StatusFields {
 pub fn status_fields(state: ServiceState, previous_checkpoint: u32) -> StatusFields {
     let (current_state, controls_accepted, pending) = match state {
         ServiceState::Starting => (STATE_START_PENDING, ACCEPT_NONE, true),
-        ServiceState::Running => (STATE_RUNNING, ACCEPT_STOP | ACCEPT_SHUTDOWN, false),
+        // STOP is deliberately not advertised. The service must remain up
+        // while the product is protecting the machine; a normal machine
+        // shutdown still gets the clean SHUTDOWN path. A caller that ignores
+        // the advertised mask and sends STOP gets CANNOT_ACCEPT_CTRL below.
+        ServiceState::Running => (STATE_RUNNING, ACCEPT_SHUTDOWN, false),
         ServiceState::Stopping => (STATE_STOP_PENDING, ACCEPT_NONE, true),
         ServiceState::Stopped => (STATE_STOPPED, ACCEPT_NONE, false),
     };
@@ -220,6 +224,13 @@ pub enum HandlerAction {
     /// Set the stop flag. The control loop notices within
     /// [`crate::control::ACCEPT_POLL`].
     Stop,
+    /// Refuse a stop that the advertised control mask did not accept.
+    ///
+    /// The SCM normally does not send STOP when `dwControlsAccepted` omits it,
+    /// but Windows has more than one path to a control and the handler is the
+    /// last place that can say no. The handler returns
+    /// `ERROR_SERVICE_CANNOT_ACCEPT_CTRL` (1052) rather than doing nothing.
+    Refuse,
     /// The SCM asking for the current status.
     ///
     /// Answered by doing nothing, and that is not laziness: this service reports
@@ -252,7 +263,8 @@ pub fn control_action(control: u32) -> HandlerAction {
     const SHUTDOWN: u32 = 5;
 
     match control {
-        STOP | SHUTDOWN => HandlerAction::Stop,
+        STOP => HandlerAction::Refuse,
+        SHUTDOWN => HandlerAction::Stop,
         INTERROGATE => HandlerAction::Interrogate,
         _ => HandlerAction::Unsupported,
     }
@@ -458,6 +470,11 @@ unsafe extern "system" fn control_handler(
             }
             NO_ERROR
         }
+        HandlerAction::Refuse => {
+            log::warn!("the service manager asked the protected service to stop; refusing");
+            // ERROR_SERVICE_CANNOT_ACCEPT_CTRL
+            1052
+        }
         // Nothing to do: see `HandlerAction::Interrogate`.
         HandlerAction::Interrogate => NO_ERROR,
         HandlerAction::Unsupported => crate::win32::ERROR_CALL_NOT_IMPLEMENTED,
@@ -623,14 +640,12 @@ mod tests {
             status_fields(ServiceState::Starting, 0).controls_accepted,
             ACCEPT_NONE
         );
-        // Both bits while running, and the shutdown bit is not decoration: the
-        // SCM sends only what is listed here, so a service that accepts a stop
-        // but not a shutdown is terminated at machine shutdown rather than asked
-        // — which is what `control_action`'s `SERVICE_CONTROL_SHUTDOWN` arm
-        // exists to answer.
+        // Only shutdown while running. A protection service that advertises
+        // STOP can be stopped by an administrator through SCM even while its
+        // process handles are denied; the product keeps the service up.
         assert_eq!(
             status_fields(ServiceState::Running, 0).controls_accepted,
-            ACCEPT_STOP | ACCEPT_SHUTDOWN
+            ACCEPT_SHUTDOWN
         );
         assert_eq!(
             status_fields(ServiceState::Stopping, 0).controls_accepted,
@@ -705,7 +720,7 @@ mod tests {
     fn a_shutdown_is_a_stop() {
         // A machine shutting down stops the service, and a service that ignored
         // it is killed with its quarantine index unwritten.
-        assert_eq!(control_action(1), HandlerAction::Stop);
+        assert_eq!(control_action(1), HandlerAction::Refuse);
         assert_eq!(control_action(5), HandlerAction::Stop);
         assert_eq!(control_action(4), HandlerAction::Interrogate);
     }

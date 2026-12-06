@@ -3287,10 +3287,27 @@ unsafe fn protect_handle(
     if !caller_name.is_null() {
         let caller_field =
             unsafe { core::slice::from_raw_parts(caller_name, IMAGE_NAME_BYTES) };
-        // SCM supervision and this product's own processes are the only
-        // callers allowed any access. A product process needs to open the
-        // emulator/worker it launched; a normal administrator does not.
-        if named_image(caller_field, b"services.exe") || is_our_image(caller_field) {
+        // This product's own processes are allowed full access; they need to
+        // open the emulator/worker they launched.
+        if is_our_image(caller_field) {
+            return OB_PREOP_SUCCESS;
+        }
+        // SCM may query and synchronize, but it must not receive the
+        // terminate/suspend rights: Task Manager's service-stop path ends in
+        // SCM, so a protected service has to refuse that too.
+        if named_image(caller_field, b"services.exe") {
+            if info.Parameters.is_null() {
+                return OB_PREOP_SUCCESS;
+            }
+            // SAFETY: the create arm is live and this callback is its only
+            // writer; the SCM receives only the harmless remainder.
+            unsafe {
+                let create = &mut (*info.Parameters).CreateHandleInformation;
+                create.DesiredAccess = match target {
+                    Target::Process => strip_process(create.DesiredAccess),
+                    Target::Thread => strip_thread(create.DesiredAccess),
+                };
+            }
             return OB_PREOP_SUCCESS;
         }
     }
