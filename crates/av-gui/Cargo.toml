@@ -54,6 +54,8 @@ av-integration.workspace = true
 # `service.rs` for what the window still performs itself and why.
 av-ipc.workspace = true
 av-service.workspace = true
+av-auth.workspace = true
+ring = "0.17"
 
 eframe.workspace = true
 # The command line, which a graphical program still has: `--data-dir` is the

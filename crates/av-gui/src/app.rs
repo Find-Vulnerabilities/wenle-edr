@@ -41,9 +41,11 @@
 
 use std::collections::BTreeSet;
 use std::path::PathBuf;
-use std::time::{Duration, Instant};
+use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use av_core::{AvConfig, AvPaths, FileScanReport, Verdict};
+use av_ipc::{Client, Incoming, Reply, Request};
+use av_service::pipe::PipeConnection;
 // The service's answer, and not the vault's: a decision about a quarantined item
 // is performed by whichever process owns the vault, and this is how that process
 // describes what it did. See `crate::service`.
@@ -1455,6 +1457,60 @@ impl GuiApp {
         }
     }
 
+    /// Sign the whole edited configuration once with Windows Hello and let the
+    /// service verify and write it.
+    fn apply_settings_signed(&self, edited: &AvConfig) -> Result<(), String> {
+        use ring::rand::{SecureRandom, SystemRandom};
+
+        let base = av_service::config_auth::digest(&self.config)?;
+        let json = serde_json::to_vec(edited).map_err(|error| error.to_string())?;
+        let mut nonce_bytes = [0u8; 32];
+        SystemRandom::new().fill(&mut nonce_bytes).map_err(|_| "random failed")?;
+        let nonce = hex(&nonce_bytes);
+        let expires = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .map(|d| d.as_secs())
+            .unwrap_or(0)
+            + 120;
+        let message = av_service::config_auth::message(&base, &nonce, expires, &json);
+        let signature = av_auth::sign(&message)?;
+
+        let connection = PipeConnection::connect_to(&self.service_pipe)
+            .map_err(|error| format!("connecting to the service: {error}"))?;
+        let mut client = Client::new(connection);
+        let id = client
+            .send(Request::ConfigSetSigned {
+                config: Box::new(edited.clone()),
+                base_digest: base,
+                nonce,
+                expires,
+                signature: hex(&signature),
+            })
+            .map_err(|error| format!("sending the signed settings: {error}"))?;
+        let deadline = Instant::now() + Duration::from_secs(15);
+        loop {
+            for incoming in client.recv().map_err(|error| error.to_string())? {
+                if let Incoming::Reply { id: got, reply } = incoming {
+                    if got != id {
+                        continue;
+                    }
+                    return match reply {
+                        Reply::Config(report) => match report.load_error {
+                            Some(error) => Err(error),
+                            None => Ok(()),
+                        },
+                        Reply::Refused { reason } => Err(reason),
+                        other => Err(format!("unexpected {} reply", other.kind().as_str())),
+                    };
+                }
+            }
+            if Instant::now() >= deadline {
+                return Err("the service did not reply in 15s".to_string());
+            }
+            std::thread::sleep(Duration::from_millis(10));
+        }
+    }
+
     /// Save the settings if they are valid, and say why not if they are not.
     ///
     /// The validation is the engine's own ([`SettingsDraft::validate`]), so the
@@ -1467,8 +1523,8 @@ impl GuiApp {
             return;
         }
         let edited = self.settings.edited().clone();
-        if let Err(error) = edited.save(&self.paths.config_file) {
-            self.say(format!("The settings could not be written: {error}"));
+        if let Err(error) = self.apply_settings_signed(&edited) {
+            self.say(format!("The settings were not applied: {error}"));
             return;
         }
         self.config = edited;
@@ -7309,4 +7365,14 @@ rule a_window_has_something_to_scan_with {
         app.drain_later_launches(&ctx);
         assert!(!app.state.is_running());
     }
+}
+
+fn hex(bytes: &[u8]) -> String {
+    const DIGITS: &[u8; 16] = b"0123456789abcdef";
+    let mut out = String::with_capacity(bytes.len() * 2);
+    for byte in bytes {
+        out.push(DIGITS[(byte >> 4) as usize] as char);
+        out.push(DIGITS[(byte & 0x0f) as usize] as char);
+    }
+    out
 }
