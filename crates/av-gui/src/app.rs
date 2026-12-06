@@ -2179,8 +2179,20 @@ impl GuiApp {
         if !config.general.exclusions.iter().any(|held| held == path) {
             config.general.exclusions.push(path.to_path_buf());
         }
-        match self.apply_settings_signed(&config) {
-            Ok(()) => {
+        // Same non-blocking rule as Settings Save: stage the document, spawn
+        // the signed apply, and return. The in-memory allow is effective now;
+        // the signed write completes in the background.
+        let staged = self.paths.data_dir.join("gui-exclusion.toml");
+        if let Err(error) = config.save(&staged) {
+            log::warn!("the exclusion could not be staged: {error}");
+            return false;
+        }
+        let spawned = std::process::Command::new(r"C:\WenleAV\wenle.exe")
+            .args(["auth", "apply"])
+            .arg(&staged)
+            .spawn();
+        match spawned {
+            Ok(_) => {
                 self.config = config;
                 self.settings.note_exclusion(path);
                 true

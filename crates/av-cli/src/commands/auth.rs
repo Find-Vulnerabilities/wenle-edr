@@ -36,7 +36,7 @@ fn setup(context: &Context) -> Result<Exit> {
     Ok(Exit::Clean)
 }
 
-fn stop(context: &Context) -> Result<Exit> {
+pub(crate) fn write_stop_authorization(context: &Context) -> Result<std::path::PathBuf> {
     let mut challenge = [0u8; 32];
     SystemRandom::new()
         .fill(&mut challenge)
@@ -66,7 +66,11 @@ fn stop(context: &Context) -> Result<Exit> {
         hex(&signature)
     );
     std::fs::write(&path, body).with_context(|| format!("writing {}", path.display()))?;
+    Ok(path)
+}
 
+fn stop(context: &Context) -> Result<Exit> {
+    let path = write_stop_authorization(context)?;
     let outcome = av_service::install::stop().map_err(|error| anyhow::anyhow!("{error}"))?;
     println!("  signed STOP authorization written to {}", path.display());
     println!("  service stop: {outcome:?}");

@@ -599,6 +599,10 @@ fn apply_command(dir: &Path, context: &Context) -> Result<Exit> {
     println!("  installation: {}", install_dir.display());
     println!("  flow:         built in");
 
+    // The built-in flow stops the protected service. Authorize that one stop
+    // with Windows Hello before the script can reach it.
+    crate::commands::auth::write_stop_authorization(context)?;
+
     let text = sandbox::DEFAULT_SCRIPT.to_string();
     let entries = verified_entries(dir)?;
     // Leftovers first: the sweep removes every `.old` it may, and a backup of
@@ -802,6 +806,7 @@ fn rollback_command(install_dir: Option<&Path>, context: &Context) -> Result<Exi
         return Ok(Exit::Failure);
     }
 
+    crate::commands::auth::write_stop_authorization(context)?;
     match av_service::install::stop_and_wait(std::time::Duration::from_secs(30)) {
         Ok(_) => println!("  the service was asked to stop, and has stopped"),
         Err(error) => println!("  the service could not be stopped: {error}"),
