@@ -12,6 +12,15 @@ an optional CPU-emulator deep scan. No cloud, no telemetry, no feed.
   clean.
 - **AI detection.** PE, script and process-behaviour models run beside YARA
   signatures and structural heuristics. A verdict names the evidence behind it.
+- **Browser behaviour protection (preview).** A Manifest V3 extension for Edge
+  and Chrome sends observable page behaviour to a local native host. Rules and
+  the existing script AI decide whether the page shows behaviour such as
+  obfuscated execution, hidden cross-origin frames, miner construction or an
+  executable drive-by download. It does **not** classify phishing or login
+  pages. A high-risk page is replaced by a red interstitial with the heading
+  **This website may be dangerous**, a **More** button, and a **Continue at
+  risk** button. Browsing is never hard-blocked and no page content leaves the
+  machine.
 - **Optional CPU emulator deep scan.** MWEmu can run suspicious or unknown PE
   files in the emulator for behavioural evidence. It is off by default and has
   two independent GUI switches: one for manual scans, one for file monitoring.
@@ -50,6 +59,58 @@ The installer enables test signing, reboots, and resumes from an AtLogOn task.
 It installs the service and driver, fetches rules if they are not in the
 payload, registers the GUI integrations, verifies the files, and starts the
 GUI.
+
+## Install the browser behaviour guard (Edge/Chrome)
+
+This is a per-user install; it does not need administrator rights and does not
+touch the driver.
+
+1. Build the native host from this checkout:
+
+   ```powershell
+   cargo build --release -p av-web --bin wenle-webbridge
+   ```
+
+2. Install the native host and register it for both browsers:
+
+   ```powershell
+   .\browser\install-wenle-webguard.ps1
+   ```
+
+   By default the bridge is copied to
+   `%LOCALAPPDATA%\WenleAV\WebGuard\wenle-webbridge.exe` and the native messaging
+   manifest is registered under the current user's Chrome and Edge keys.
+
+3. Load the extension:
+
+   - Chrome: open `chrome://extensions`, enable **Developer mode**, click
+     **Load unpacked**, and select `browser\wenle-webguard`.
+   - Edge: open `edge://extensions`, enable **Developer mode**, click
+     **Load unpacked**, and select `browser\wenle-webguard`.
+
+   The extension has a fixed key, so its ID is
+   `dpfaidccopibmcjjjhcpjhddhjlhpjce`; the native-host manifest is generated
+   with that exact origin.
+
+4. Test the warning with the harmless fixture:
+
+   ```powershell
+   powershell -ExecutionPolicy Bypass -File .\browser\test-web\serve.ps1
+   ```
+
+   Open `http://127.0.0.1:8765/malicious.html`. The red page should say
+   **This website may be dangerous**; **More** reveals **Continue at risk**.
+   The fixture only contains harmless strings, no malware.
+
+Chrome 137 and later branded builds ignore the `--load-extension` command line
+switch. Use **Load unpacked** during development, or deploy through the Chrome
+Web Store, Edge Add-ons, or an enterprise `ExtensionInstallForcelist` policy for
+production. Firefox is not supported by this extension.
+
+The warning requires at least one hard behavioural signal (crypto mining,
+executable download, miner construction, or hidden frame plus raw-IP traffic).
+The script model is supporting evidence only; this is what keeps large
+first-party JavaScript on normal sites from producing warnings.
 
 ## Update an existing installation
 
