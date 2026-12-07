@@ -1060,6 +1060,14 @@ fn caller_is_association_ui() -> bool {
         core::slice::from_raw_parts(named.Buffer, (named.Length / 2) as usize)
     };
     let allowed = ends_with_ascii_ci(units, "\\windows\\explorer.exe")
+        // Windows 11's Settings executable lives under ImmersiveControlPanel,
+        // not System32. Missing this was why selecting Python for .txt in
+        // Settings appeared to do nothing: the driver refused the UserChoice
+        // write from the real Settings process.
+        || ends_with_ascii_ci(
+            units,
+            "\\windows\\immersivecontrolpanel\\systemsettings.exe",
+        )
         || ends_with_ascii_ci(units, "\\windows\\system32\\systemsettings.exe");
     // SAFETY: `image` came from `SeLocateProcessImageName`, which documents
     // that the caller frees the returned buffer.

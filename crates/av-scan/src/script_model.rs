@@ -325,6 +325,8 @@ fn script_handler_path(path: &str) -> bool {
         || lower.contains("mshta.exe")
         || lower.contains("powershell.exe")
         || lower.contains("pwsh.exe")
+        || lower.contains("python.exe")
+        || lower.contains("pythonw.exe")
 }
 
 /// Score a script's bytes, or nothing when the model cannot be read.
@@ -717,6 +719,8 @@ mod tests {
         assert!(script_handler_path(r"C:\Windows\System32\CScript.exe"));
         assert!(script_handler_path(r"C:\Windows\System32\mshta.exe"));
         assert!(script_handler_path(r"C:\Windows\System32\WindowsPowerShell\v1.0\powershell.exe"));
+        assert!(script_handler_path(r"C:\Python312\python.exe"));
+        assert!(script_handler_path(r"C:\Python312\pythonw.exe"));
         assert!(!script_handler_path(r"C:\Windows\System32\notepad.exe"));
         assert!(!script_handler_path(r"C:\Program Files\Code\Code.exe"));
     }
