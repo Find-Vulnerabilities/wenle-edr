@@ -34,3 +34,5 @@ crates/av-driver/.libclang/
 browser/test-web/server.log
 browser/test-web/warning.png
 browser/test-web/vm-server.log
+
+browser/wenle-webguard.crx

@@ -148,7 +148,11 @@ pub fn assess(features: &PageFeatures) -> Assessment {
             0.45,
         );
     }
-    if features.miner_runtime {
+    let script_miner_runtime = features
+        .scripts
+        .iter()
+        .any(|script| script_has_miner_runtime(script));
+    if features.miner_runtime || script_miner_runtime {
         hard = true;
         add(
             "WEB-MINER-RUNTIME",
@@ -164,7 +168,7 @@ pub fn assess(features: &PageFeatures) -> Assessment {
             0.90,
         );
     }
-    if features.crypto_mining > 0 && !features.miner_runtime && features.miner_hosts == 0 {
+    if features.crypto_mining > 0 && !script_miner_runtime && !features.miner_runtime && features.miner_hosts == 0 {
         // A documentation page or a security article can mention these words.
         // It is supporting context, not a hard signal.
         add(
@@ -249,6 +253,18 @@ pub fn assess(features: &PageFeatures) -> Assessment {
     }
 }
 
+/// Strong miner evidence that can be read from inline source alone. This is the
+/// fallback for an extension that predates the explicit `miner_runtime` field;
+/// it intentionally requires a constructor/start pattern, not the word
+/// "coinhive" on its own.
+fn script_has_miner_runtime(script: &str) -> bool {
+    let lower = script.to_ascii_lowercase();
+    lower.contains("new coinhive.anonymous")
+        || lower.contains("cryptonightwasm")
+        || (lower.contains("coinhive") && lower.contains("miner.start"))
+        || (lower.contains("cryptonight") && lower.contains("miner.start"))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -299,6 +315,16 @@ mod tests {
         let assessment = assess(&page);
         assert_eq!(assessment.verdict, "malicious");
         assert!(assessment.score >= WARNING_THRESHOLD);
+    }
+
+    #[test]
+    fn miner_runtime_in_legacy_script_payload_is_hard() {
+        let mut page = features();
+        page.scripts
+            .push("new CoinHive.Anonymous('site'); miner.start();".to_string());
+        let assessment = assess(&page);
+        assert_eq!(assessment.verdict, "malicious");
+        assert!(assessment.reasons.iter().any(|reason| reason.rule == "WEB-MINER-RUNTIME"));
     }
 
     #[test]
