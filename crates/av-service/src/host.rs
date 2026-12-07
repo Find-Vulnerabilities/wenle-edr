@@ -2081,6 +2081,11 @@ impl Host {
                         if reported.detail == 1 { " (old name)" } else { "" }
                     );
                 } else if reported.action == DriverEventAction::RegistryChanged {
+                    if let Some(path) = reported.path.as_ref() {
+                        if let Some(extension) = association_extension(&path.to_string_lossy()) {
+                            av_scan::script_model::invalidate_association(&extension);
+                        }
+                    }
                     // A registry key or value changed, reported by
                     // `CmRegisterCallbackEx` since 2026-10-18. `detail` names
                     // the change and is the only field that does — `path` is the
@@ -7999,5 +8004,53 @@ mod safe_stop_tests {
         // is visible.
         let service = std::process::id();
         let _ = service;
+    }
+}
+
+/// Extract `.<ext>` from an association registry path. Handles the three
+/// shapes Windows exposes: HKCU's `_Classes`, HKLM/HKCR's `Classes`, and
+/// `Explorer\FileExts`.
+fn association_extension(path: &str) -> Option<String> {
+    let lower = path.to_ascii_lowercase();
+    for marker in ["_classes\\.", "\\classes\\.", "\\fileexts\\."] {
+        let Some(start) = lower.find(marker) else {
+            continue;
+        };
+        let rest = &path[start + marker.len()..];
+        let end = rest.find('\\').unwrap_or(rest.len());
+        let extension = rest[..end].trim();
+        if !extension.is_empty() {
+            return Some(extension.to_ascii_lowercase());
+        }
+    }
+    None
+}
+
+#[cfg(test)]
+mod association_extension_tests {
+    use super::association_extension;
+
+    #[test]
+    fn hkcu_classes_is_parsed() {
+        assert_eq!(
+            association_extension(r"\REGISTRY\USER\S-1-5-21-1_Classes\.txt"),
+            Some("txt".to_string())
+        );
+    }
+
+    #[test]
+    fn hklm_classes_is_parsed() {
+        assert_eq!(
+            association_extension(r"\REGISTRY\MACHINE\SOFTWARE\Classes\.foo\bar"),
+            Some("foo".to_string())
+        );
+    }
+
+    #[test]
+    fn fileexts_is_parsed() {
+        assert_eq!(
+            association_extension(r"\REGISTRY\USER\S-1-5-21-1\Software\Microsoft\Windows\CurrentVersion\Explorer\FileExts\.js\UserChoice"),
+            Some("js".to_string())
+        );
     }
 }
