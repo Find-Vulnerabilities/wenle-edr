@@ -183,12 +183,7 @@ fn handler_is_script(extension: &str) -> bool {
     };
     let result = if status == 0 && length > 1 {
         let text = String::from_utf16_lossy(&output[..length.saturating_sub(1) as usize]);
-        let lower = text.to_ascii_lowercase();
-        lower.contains("wscript.exe")
-            || lower.contains("cscript.exe")
-            || lower.contains("mshta.exe")
-            || lower.contains("powershell.exe")
-            || lower.contains("pwsh.exe")
+        script_handler_path(&text)
     } else {
         false
     };
@@ -201,6 +196,17 @@ fn handler_is_script(extension: &str) -> bool {
 #[cfg(not(windows))]
 fn handler_is_script(_extension: &str) -> bool {
     false
+}
+
+/// The pure classification half of the handler cache, kept separate so the
+/// list of script hosts is testable without a machine association.
+fn script_handler_path(path: &str) -> bool {
+    let lower = path.to_ascii_lowercase();
+    lower.contains("wscript.exe")
+        || lower.contains("cscript.exe")
+        || lower.contains("mshta.exe")
+        || lower.contains("powershell.exe")
+        || lower.contains("pwsh.exe")
 }
 
 /// Score a script's bytes, or nothing when the model cannot be read.
@@ -585,5 +591,22 @@ mod tests {
         let features = features(text);
         assert_eq!(features.len(), HASH_SPACE);
         assert!(features[0] > 0.0);
+    }
+
+    #[test]
+    fn script_hosts_are_classified() {
+        assert!(script_handler_path(r"C:\Windows\System32\wscript.exe"));
+        assert!(script_handler_path(r"C:\Windows\System32\CScript.exe"));
+        assert!(script_handler_path(r"C:\Windows\System32\mshta.exe"));
+        assert!(script_handler_path(r"C:\Windows\System32\WindowsPowerShell\v1.0\powershell.exe"));
+        assert!(!script_handler_path(r"C:\Windows\System32\notepad.exe"));
+        assert!(!script_handler_path(r"C:\Program Files\Code\Code.exe"));
+    }
+
+    #[test]
+    fn association_invalidation_is_safe_for_unknown_extensions() {
+        invalidate_association(".txt");
+        invalidate_association("txt");
+        invalidate_association("not-an-extension");
     }
 }
