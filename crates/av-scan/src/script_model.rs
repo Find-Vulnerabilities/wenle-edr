@@ -108,6 +108,11 @@ pub const SEMANTIC: [(&str, &[&str]); 16] = [
 ];
 
 /// Whether this path looks like a script the model understands.
+///
+/// Two independent facts select the script model: the extension is a known
+/// script type, or the *effective Windows handler* for the extension is a
+/// script host. The second is what makes `.txt` opened by `jsfile`/`wscript`
+/// run the script model; it applies to every extension, not a fixed list.
 pub fn is_script(path: Option<&std::path::Path>) -> bool {
     let Some(path) = path else {
         return false;
@@ -117,10 +122,85 @@ pub fn is_script(path: Option<&std::path::Path>) -> bool {
         .and_then(|value| value.to_str())
         .unwrap_or("")
         .to_ascii_lowercase();
-    matches!(
+    if matches!(
         extension.as_str(),
         "ps1" | "psm1" | "bat" | "cmd" | "vbs" | "vbe" | "js" | "jse" | "hta" | "py" | "wsf"
-    )
+    ) {
+        return true;
+    }
+    handler_is_script(&extension)
+}
+
+/// Drop the cached handler for one extension after an allowed association
+/// change. The service calls this when its registry monitor sees a change.
+pub fn invalidate_association(extension: &str) {
+    #[cfg(windows)]
+    {
+        let key = extension.trim_start_matches('.').to_ascii_lowercase();
+        if let Some(cache) = HANDLERS.get() {
+            if let Ok(mut cache) = cache.lock() {
+                cache.remove(&key);
+            }
+        }
+    }
+}
+
+#[cfg(windows)]
+static HANDLERS: std::sync::OnceLock<
+    std::sync::Mutex<std::collections::HashMap<String, bool>>,
+> = std::sync::OnceLock::new();
+
+/// Query `AssocQueryStringW` once per extension and cache the answer. A
+/// failed query means "not a script handler": the caller then keeps the
+/// extension-based decision, which is the conservative one.
+#[cfg(windows)]
+fn handler_is_script(extension: &str) -> bool {
+    if extension.is_empty() {
+        return false;
+    }
+    let key = extension.trim_start_matches('.').to_ascii_lowercase();
+    let cache = HANDLERS.get_or_init(|| std::sync::Mutex::new(std::collections::HashMap::new()));
+    if let Ok(cache) = cache.lock() {
+        if let Some(value) = cache.get(&key) {
+            return *value;
+        }
+    }
+
+    let mut association: Vec<u16> = format!(".{key}").encode_utf16().chain(Some(0)).collect();
+    let mut output = vec![0u16; 1024];
+    let mut length = output.len() as u32;
+    // SAFETY: both strings are NUL-terminated and live for the call; `output`
+    // is a writable buffer of `length` UTF-16 code units.
+    let status = unsafe {
+        windows_sys::Win32::UI::Shell::AssocQueryStringW(
+            windows_sys::Win32::UI::Shell::ASSOCF_NONE,
+            windows_sys::Win32::UI::Shell::ASSOCSTR_EXECUTABLE,
+            association.as_mut_ptr(),
+            core::ptr::null(),
+            output.as_mut_ptr(),
+            &mut length,
+        )
+    };
+    let result = if status == 0 && length > 1 {
+        let text = String::from_utf16_lossy(&output[..length.saturating_sub(1) as usize]);
+        let lower = text.to_ascii_lowercase();
+        lower.contains("wscript.exe")
+            || lower.contains("cscript.exe")
+            || lower.contains("mshta.exe")
+            || lower.contains("powershell.exe")
+            || lower.contains("pwsh.exe")
+    } else {
+        false
+    };
+    if let Ok(mut cache) = cache.lock() {
+        cache.insert(key, result);
+    }
+    result
+}
+
+#[cfg(not(windows))]
+fn handler_is_script(_extension: &str) -> bool {
+    false
 }
 
 /// Score a script's bytes, or nothing when the model cannot be read.

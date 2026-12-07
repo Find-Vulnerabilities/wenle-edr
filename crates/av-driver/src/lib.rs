@@ -1024,35 +1024,47 @@ const VULNERABLE_DRIVER_IMAGES: [&[u8]; 12] = [
 
 /// Whether this `RegNtPreSetValueKey` writes an `ImagePath` naming one of
 /// [`VULNERABLE_DRIVER_IMAGES`].
-/// Images allowed to change file associations for the user.
+/// Whether the caller is the real Windows association UI.
 ///
-/// `SystemSettings.exe` is longer than the kernel's 15-byte `ImageFileName`,
-/// so the allowlist compares its stable prefix. `explorer.exe` is what the
-/// Open-with UI runs. Every other image, including reg.exe and PowerShell, is
-/// refused: those are scriptable and are exactly the paths malware uses.
-const ASSOCIATION_UI_IMAGES: [&[u8]; 2] = [b"explorer.exe", b"SystemSettings"];
-
+/// A name-only allowlist is not a boundary: copying `reg.exe` to
+/// `%TEMP%\explorer.exe` would defeat it. Resolve the image path and accept
+/// only the two system-owned binaries. `SystemSettings.exe` is the Windows 11
+/// default-apps UI; `explorer.exe` is the Open-with UI.
 fn caller_is_association_ui() -> bool {
-    // SAFETY: `IoGetCurrentProcess` takes no arguments, can be called at any
-    // IRQL, and returns the EPROCESS of the calling thread.
-    let process = unsafe { wdk_sys::ntddk::IoGetCurrentProcess() };
-    if process.is_null() {
+    use windows_sys::Wdk::Storage::FileSystem::SeLocateProcessImageName;
+    use windows_sys::Wdk::System::SystemServices::IoGetCurrentProcess;
+    use windows_sys::Win32::Foundation::UNICODE_STRING;
+
+    extern "system" {
+        fn ExFreePool(pointer: *mut c_void);
+    }
+
+    let mut image: *mut UNICODE_STRING = core::ptr::null_mut();
+    // SAFETY: the current process is this thread's process, and the output
+    // pointer is a valid stack slot. On success the callee allocates the
+    // UNICODE_STRING and its buffer, which this function frees.
+    let status = unsafe { SeLocateProcessImageName(IoGetCurrentProcess(), &mut image) };
+    if status != STATUS_SUCCESS || image.is_null() {
         return false;
     }
-    // SAFETY: the pointer is `EPROCESS.ImageFileName`, a fixed array kept for
-    // the life of the process, and this thread is that process.
-    let name = unsafe { flt::PsGetProcessImageFileName(process.cast::<c_void>()) };
-    if name.is_null() {
+    // SAFETY: the call succeeded, so `image` points to a valid counted string
+    // owned by this function.
+    let named = unsafe { &*image };
+    if named.Buffer.is_null() || named.Length == 0 {
+        unsafe { ExFreePool(image.cast()) };
         return false;
     }
-    // SAFETY: the array's width is `IMAGE_NAME_BYTES`; the slice is read and
-    // dropped inside this function.
-    let field = unsafe { core::slice::from_raw_parts(name, IMAGE_NAME_BYTES) };
-    let end = field.iter().position(|byte| *byte == 0).unwrap_or(field.len());
-    let field = &field[..end];
-    ASSOCIATION_UI_IMAGES.iter().any(|trusted| {
-        field.len() >= trusted.len() && field[..trusted.len()].eq_ignore_ascii_case(trusted)
-    })
+    // SAFETY: the counted string's buffer is valid for `Length` bytes; the
+    // caller owns it until the `ExFreePool` below.
+    let units = unsafe {
+        core::slice::from_raw_parts(named.Buffer, (named.Length / 2) as usize)
+    };
+    let allowed = ends_with_ascii_ci(units, "\\windows\\explorer.exe")
+        || ends_with_ascii_ci(units, "\\windows\\system32\\systemsettings.exe");
+    // SAFETY: `image` came from `SeLocateProcessImageName`, which documents
+    // that the caller frees the returned buffer.
+    unsafe { ExFreePool(image.cast()) };
+    allowed
 }
 
 /// Whether a registry path names the file-association namespace.
