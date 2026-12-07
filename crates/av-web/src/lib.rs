@@ -51,10 +51,21 @@ pub struct PageFeatures {
     pub document_write_unescape: u32,
     #[serde(default)]
     pub hidden_iframes: u32,
+    /// Hidden frames whose src is a different origin from the page. Google's
+    /// hidden first-party frames are not evidence of exfiltration by
+    /// themselves; a cross-origin hidden frame plus a public raw IP is.
+    #[serde(default)]
+    pub hidden_cross_origin: u32,
     #[serde(default)]
     pub raw_ip_connections: u32,
     #[serde(default)]
     pub crypto_mining: u32,
+    /// Strong miner evidence: a runtime constructor or a known miner host.
+    /// Mere discussion of `coinhive` in an article is not a signal.
+    #[serde(default)]
+    pub miner_runtime: bool,
+    #[serde(default)]
+    pub miner_hosts: u32,
     #[serde(default)]
     pub websocket_urls: Vec<String>,
     #[serde(default)]
@@ -137,12 +148,29 @@ pub fn assess(features: &PageFeatures) -> Assessment {
             0.45,
         );
     }
-    if features.crypto_mining > 0 {
+    if features.miner_runtime {
         hard = true;
         add(
-            "WEB-CRYPTO-MINING",
-            "in-page crypto-mining behaviour".to_string(),
+            "WEB-MINER-RUNTIME",
+            "miner runtime constructor found".to_string(),
             0.90,
+        );
+    }
+    if features.miner_hosts > 0 {
+        hard = true;
+        add(
+            "WEB-MINER-HOST",
+            format!("{} known miner host(s)", features.miner_hosts),
+            0.90,
+        );
+    }
+    if features.crypto_mining > 0 && !features.miner_runtime && features.miner_hosts == 0 {
+        // A documentation page or a security article can mention these words.
+        // It is supporting context, not a hard signal.
+        add(
+            "WEB-MINER-KEYWORDS",
+            "mining-related keywords without runtime/host evidence".to_string(),
+            0.25,
         );
     }
     if let Some(target) = features
@@ -171,23 +199,11 @@ pub fn assess(features: &PageFeatures) -> Assessment {
             0.90,
         );
     }
-    if features
-        .scripts
-        .iter()
-        .any(|script| looks_like_miner(script))
-    {
-        hard = true;
-        add(
-            "WEB-MINER-SCRIPT",
-            "miner construction found in inline script".to_string(),
-            0.70,
-        );
-    }
-    if features.hidden_iframes > 0 && features.raw_ip_connections > 0 {
+    if features.hidden_cross_origin > 0 && features.raw_ip_connections > 0 {
         hard = true;
         add(
             "WEB-HIDDEN-RAW-IP",
-            "hidden frame talking to a raw IP".to_string(),
+            "cross-origin hidden frame talking to a public raw IP".to_string(),
             0.60,
         );
     }
@@ -233,20 +249,6 @@ pub fn assess(features: &PageFeatures) -> Assessment {
     }
 }
 
-fn executable_download(url: &str) -> bool {
-    let lower = url.to_ascii_lowercase();
-    let path = lower.split(['?', '#']).next().unwrap_or(&lower);
-    [".exe", ".scr", ".hta", ".msi", ".bat", ".cmd", ".ps1"]
-        .iter()
-        .any(|extension| path.ends_with(extension))
-}
-
-fn looks_like_miner(script: &str) -> bool {
-    let lower = script.to_ascii_lowercase();
-    (lower.contains("coinhive") || lower.contains("cryptonight") || lower.contains("minero"))
-        && (lower.contains("wasm") || lower.contains("webassembly") || lower.contains("worker"))
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -282,6 +284,7 @@ mod tests {
     fn hidden_frame_with_raw_ip_is_hard_signal() {
         let mut page = features();
         page.hidden_iframes = 1;
+        page.hidden_cross_origin = 1;
         page.raw_ip_connections = 1;
         page.eval_atob = 1;
         let assessment = assess(&page);
@@ -290,12 +293,23 @@ mod tests {
     }
 
     #[test]
-    fn crypto_mining_is_hard_signal() {
+    fn miner_runtime_is_hard_signal() {
         let mut page = features();
-        page.crypto_mining = 1;
+        page.miner_runtime = true;
         let assessment = assess(&page);
         assert_eq!(assessment.verdict, "malicious");
         assert!(assessment.score >= WARNING_THRESHOLD);
+    }
+
+    #[test]
+    fn miner_keywords_on_a_documentation_page_are_clean() {
+        let mut page = features();
+        page.crypto_mining = 1;
+        page.scripts
+            .push("coinhive cryptonight WebAssembly worker".to_string());
+        let assessment = assess(&page);
+        assert_eq!(assessment.verdict, "clean");
+        assert!(assessment.reasons.iter().any(|reason| reason.rule == "WEB-MINER-KEYWORDS"));
     }
 
     #[test]

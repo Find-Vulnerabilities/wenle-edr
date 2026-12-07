@@ -35,6 +35,56 @@
     return inlineScripts().join('\n').toLowerCase();
   }
 
+  function privateIp(host) {
+    if (/^(localhost|127\.)/.test(host)) return true;
+    if (host === '::1' || host.startsWith('[::1')) return true;
+    const v4 = /^(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})$/.exec(host);
+    if (!v4) return false;
+    const [a, b] = [Number(v4[1]), Number(v4[2])];
+    return (
+      a === 0 ||
+      a === 10 ||
+      a === 127 ||
+      (a === 169 && b === 254) ||
+      (a === 172 && b >= 16 && b <= 31) ||
+      (a === 192 && b === 168) ||
+      a >= 224
+    );
+  }
+
+  function hostOf(url) {
+    try {
+      return new URL(url, location.href).hostname.toLowerCase().replace(/^\[|\]$/g, '');
+    } catch {
+      return '';
+    }
+  }
+
+  function knownMinerHost(url) {
+    const host = hostOf(url);
+    return [
+      'coinhive.com',
+      'coin-hive.com',
+      'authedmine.com',
+      'crypto-loot.com',
+      'cryptoloot.pro',
+      'coinimp.com',
+      'webminepool.com',
+      'webmine.pro',
+      'minero.cc',
+      'jsecoin.com',
+    ].some((known) => host === known || host.endsWith(`.${known}`));
+  }
+
+  function minerRuntime(lower) {
+    return (
+      lower.includes('new coinhive.anonymous') ||
+      lower.includes('cryptonightwasm') ||
+      (lower.includes('coinhive') && lower.includes('miner.start')) ||
+      (lower.includes('cryptonight') && lower.includes('miner.start'))
+    );
+  }
+
   function countMatches(text, pattern) {
     const matches = text.match(pattern);
     return matches ? matches.length : 0;
@@ -80,13 +130,16 @@
     }
     const allUrls = [...resources, ...frameSrcs, ...scriptSrcs, ...downloadUrls];
     const rawIps = allUrls.filter((url) => {
-      try {
-        const host = new URL(url).hostname;
-        return /^(\d{1,3}\.){3}\d{1,3}$/.test(host) || host.startsWith('[');
-      } catch {
-        return false;
-      }
+      const host = hostOf(url);
+      return /^(\d{1,3}\.){3}\d{1,3}$/.test(host) && !privateIp(host);
     });
+    const hiddenCrossOrigin = frames.filter((frame) => {
+      if (!hidden(frame) || !frame.src) return false;
+      const host = hostOf(frame.src);
+      return Boolean(host) && host !== location.hostname.toLowerCase();
+    }).length;
+    const minerHosts = allUrls.filter(knownMinerHost).length;
+    const runtime = minerRuntime(lower);
     const websockets = (lower.match(/wss?:\/\/[^\s"'`]+/g) || []).slice(0, 20);
     const mining =
       (lower.includes('coinhive') || lower.includes('cryptonight') || lower.includes('minero')) &&
@@ -114,8 +167,11 @@
           ? countMatches(lower, /unescape\s*\(/g) || 1
           : 0,
       hidden_iframes: frames.filter(hidden).length,
+      hidden_cross_origin: hiddenCrossOrigin,
       raw_ip_connections: rawIps.length,
       crypto_mining: mining ? 1 : 0,
+      miner_runtime: runtime,
+      miner_hosts: minerHosts,
       websocket_urls: websockets,
       redirects: nav && typeof nav.redirectCount === 'number' ? nav.redirectCount : 0,
     };

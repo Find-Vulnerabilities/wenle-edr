@@ -11,6 +11,8 @@
       // Harmless test payload: the decoded text is a console.log.
       const miner = 'coinhive';
       const engine = 'WebAssembly';
+      // Never executed: strings that match the runtime/host evidence rules.
+      const minerSignal = 'new CoinHive.Anonymous miner.start';
       eval(atob('Y29uc29sZS5sb2coJ3dlbmxlIGZpeHR1cmUnKQ=='));
       document.write(unescape('%3Cspan%20hidden%3Efixture%3C/span%3E'));
     </script>

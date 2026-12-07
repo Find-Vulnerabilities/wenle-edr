@@ -1,7 +1,7 @@
-{
+﻿{
     "manifest_version":  3,
     "name":  "Wenle Web Guard",
-    "version":  "0.1.1",
+    "version":  "0.1.2",
     "description":  "Behavioural website protection. Does not classify phishing.",
     "permissions":  [
                         "nativeMessaging",
