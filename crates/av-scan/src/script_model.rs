@@ -181,16 +181,134 @@ fn handler_is_script(extension: &str) -> bool {
             &mut length,
         )
     };
-    let result = if status == 0 && length > 1 {
+    let current = if status == 0 && length > 1 {
         let text = String::from_utf16_lossy(&output[..length.saturating_sub(1) as usize]);
         script_handler_path(&text)
     } else {
         false
     };
+    // Service processes run as SYSTEM, whose HKCU is not the user's. Fall
+    // back to every loaded user hive; if any user's UserChoice points at a
+    // script host, this extension is treated as a script. Conservative, but
+    // it is the only machine-wide answer available to a SYSTEM service.
+    let result = current || hku_handler_is_script(&key);
     if let Ok(mut cache) = cache.lock() {
         cache.insert(key, result);
     }
     result
+}
+
+#[cfg(windows)]
+fn wide(text: &str) -> Vec<u16> {
+    text.encode_utf16().chain(Some(0)).collect()
+}
+
+#[cfg(windows)]
+fn read_reg_string(
+    root: windows_sys::Win32::System::Registry::HKEY,
+    path: &str,
+    value: Option<&str>,
+) -> Option<String> {
+    use windows_sys::Win32::System::Registry::{
+        RegCloseKey, RegOpenKeyExW, RegQueryValueExW, KEY_READ,
+    };
+    let path = wide(path);
+    let mut key = core::ptr::null_mut();
+    // SAFETY: path is NUL-terminated and lives for the call; key is a valid
+    // out-parameter.
+    if unsafe { RegOpenKeyExW(root, path.as_ptr(), 0, KEY_READ, &mut key) } != 0 {
+        return None;
+    }
+    let value = value.map(wide);
+    let value_ptr = value.as_ref().map_or(core::ptr::null(), |value| value.as_ptr());
+    let mut kind = 0u32;
+    let mut size = 0u32;
+    // SAFETY: a null data pointer asks for the size; the key is live.
+    if unsafe { RegQueryValueExW(key, value_ptr, core::ptr::null(), &mut kind, core::ptr::null_mut(), &mut size) } != 0
+        || size == 0
+    {
+        // SAFETY: key came from RegOpenKeyExW and is closed once.
+        unsafe { RegCloseKey(key) };
+        return None;
+    }
+    let mut data = vec![0u8; size as usize];
+    // SAFETY: the buffer is `size` bytes and the key is live.
+    let status = unsafe {
+        RegQueryValueExW(key, value_ptr, core::ptr::null(), &mut kind, data.as_mut_ptr(), &mut size)
+    };
+    // SAFETY: one close for one successful open.
+    unsafe { RegCloseKey(key) };
+    if status != 0 || size < 2 {
+        return None;
+    }
+    let units: Vec<u16> = data[..size as usize]
+        .chunks_exact(2)
+        .map(|pair| u16::from_le_bytes([pair[0], pair[1]]))
+        .take_while(|unit| *unit != 0)
+        .collect();
+    String::from_utf16(&units).ok()
+}
+
+/// Read the effective handler from loaded user hives. This is the service's
+/// answer to "the current process is SYSTEM, but the user's association is
+/// still the one that decides how this file is opened".
+#[cfg(windows)]
+fn hku_handler_is_script(extension: &str) -> bool {
+    use windows_sys::Win32::System::Registry::{RegEnumKeyExW, HKEY_USERS};
+    let users = HKEY_USERS;
+    let mut index = 0u32;
+    let mut found = false;
+    loop {
+        let mut name = [0u16; 256];
+        let mut name_len = name.len() as u32;
+        // SAFETY: name is a writable buffer, the key is live, and the remaining
+        // out-parameters are null/zero as the API allows.
+        let status = unsafe {
+            RegEnumKeyExW(
+                users,
+                index,
+                name.as_mut_ptr(),
+                &mut name_len,
+                core::ptr::null(),
+                core::ptr::null_mut(),
+                core::ptr::null_mut(),
+                core::ptr::null_mut(),
+            )
+        };
+        if status != 0 {
+            break;
+        }
+        index += 1;
+        let sid = String::from_utf16_lossy(&name[..name_len as usize]);
+        if !sid.starts_with("S-1-") {
+            continue;
+        }
+        let user_choice = format!(
+            r"{sid}\Software\Microsoft\Windows\CurrentVersion\Explorer\FileExts\.{extension}\UserChoice"
+        );
+        let prog_id = read_reg_string(HKEY_USERS, &user_choice, Some("ProgId"))
+            .or_else(|| read_reg_string(HKEY_USERS, &format!(r"{sid}_Classes\.{extension}"), None));
+        let Some(prog_id) = prog_id else {
+            continue;
+        };
+        if prog_id.to_ascii_lowercase().contains("jsfile")
+            || prog_id.to_ascii_lowercase().contains("jscript")
+            || prog_id.to_ascii_lowercase().contains("vbscript")
+        {
+            found = true;
+            break;
+        }
+        let command = read_reg_string(
+            HKEY_USERS,
+            &format!(r"{sid}_Classes\{prog_id}\shell\open\command"),
+            None,
+        );
+        if command.as_deref().is_some_and(script_handler_path) {
+            found = true;
+            break;
+        }
+    }
+    found
 }
 
 #[cfg(not(windows))]
