@@ -1088,6 +1088,23 @@ unsafe fn blocked_association_write(argument2: *mut c_void, path: &mut [u16]) ->
     is_association_path(&path[..units])
 }
 
+/// The create half of the association gate. A new `.ext` key is refused
+/// before any value is written, which also covers the first write to an
+/// extension that did not exist yet.
+unsafe fn blocked_association_create(argument2: *mut c_void, path: &mut [u16]) -> bool {
+    if caller_is_association_ui() {
+        return false;
+    }
+    let info = argument2.cast::<flt::RegCreateKeyInformation>();
+    if info.is_null() {
+        return false;
+    }
+    let Some(units) = (unsafe { copy_counted_string((*info).complete_name, path) }) else {
+        return false;
+    };
+    is_association_path(&path[..units])
+}
+
 unsafe fn blocked_driver_image(argument2: *mut c_void, path: &mut [u16]) -> bool {
     let info = argument2.cast::<flt::RegSetValueKeyInformation>();
     if info.is_null() {
@@ -1147,6 +1164,12 @@ unsafe extern "system" fn registry_notify(
             return STATUS_ACCESS_DENIED;
         }
         if unsafe { blocked_association_write(argument2, &mut guarded) } {
+            return STATUS_ACCESS_DENIED;
+        }
+    }
+    if guarded_class == flt::REG_NT_PRE_CREATE_KEY_EX {
+        let mut guarded = [0u16; MAX_PATH_UNITS];
+        if unsafe { blocked_association_create(argument2, &mut guarded) } {
             return STATUS_ACCESS_DENIED;
         }
     }
