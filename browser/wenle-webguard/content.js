@@ -1,0 +1,129 @@
+// Collects observable page behaviour. It never reads form values, cookies,
+// passwords or page text outside <script>; phishing is deliberately out of
+// scope for this engine.
+
+(() => {
+  if (window.top !== window) return;
+  if (!/^https?:$/.test(location.protocol)) return;
+
+  const MAX_SCRIPTS = 24;
+  const MAX_SCRIPT_CHARS = 48 * 1024;
+
+  function inlineScripts() {
+    return Array.from(document.scripts)
+      .filter((script) => !script.src && script.textContent)
+      .slice(0, MAX_SCRIPTS)
+      .map((script) => script.textContent.slice(0, MAX_SCRIPT_CHARS));
+  }
+
+  function hidden(frame) {
+    if (frame.hidden || frame.getAttribute('aria-hidden') === 'true') return true;
+    const rect = frame.getBoundingClientRect();
+    if (rect.width <= 2 || rect.height <= 2) return true;
+    const style = getComputedStyle(frame);
+    return style.display === 'none' || style.visibility === 'hidden';
+  }
+
+  function metaRefresh() {
+    const meta = document.querySelector('meta[http-equiv="refresh" i]');
+    if (!meta) return null;
+    const match = /url\s*=\s*['"]?([^'";]+)/i.exec(meta.content || '');
+    return match ? match[1].trim() : (meta.content || '').slice(0, 256);
+  }
+
+  function featureText() {
+    return inlineScripts().join('\n').toLowerCase();
+  }
+
+  function countMatches(text, pattern) {
+    const matches = text.match(pattern);
+    return matches ? matches.length : 0;
+  }
+
+  function executableLink(href) {
+    try {
+      const path = new URL(href, location.href).pathname.toLowerCase();
+      return ['.exe', '.scr', '.hta', '.msi', '.bat', '.cmd', '.ps1'].some((ext) =>
+        path.endsWith(ext)
+      );
+    } catch {
+      return false;
+    }
+  }
+
+  function collect() {
+    const scripts = inlineScripts();
+    const text = scripts.join('\n');
+    const lower = text.toLowerCase();
+    const resources = performance
+      .getEntriesByType('resource')
+      .map((entry) => entry.name)
+      .slice(0, 200);
+    const frames = Array.from(document.querySelectorAll('iframe')).slice(0, 40);
+    const frameSrcs = frames.map((frame) => frame.src || '').filter(Boolean);
+    const scriptSrcs = Array.from(document.scripts)
+      .map((script) => script.src || '')
+      .filter(Boolean)
+      .slice(0, 100);
+    const downloadUrls = Array.from(document.querySelectorAll('a[href]'))
+      .map((anchor) => anchor.href)
+      .filter(executableLink)
+      .slice(0, 20);
+    const allUrls = [...resources, ...frameSrcs, ...scriptSrcs, ...downloadUrls];
+    const rawIps = allUrls.filter((url) => {
+      try {
+        const host = new URL(url).hostname;
+        return /^(\d{1,3}\.){3}\d{1,3}$/.test(host) || host.startsWith('[');
+      } catch {
+        return false;
+      }
+    });
+    const websockets = (lower.match(/wss?:\/\/[^\s"'`]+/g) || []).slice(0, 20);
+    const mining =
+      (lower.includes('coinhive') || lower.includes('cryptonight') || lower.includes('minero')) &&
+      (lower.includes('webassembly') || lower.includes('wasm') || lower.includes('worker'));
+    const nav = performance.getEntriesByType('navigation')[0];
+
+    return {
+      url: location.href,
+      scripts,
+      script_srcs: scriptSrcs,
+      iframes: frames.map((frame) => ({ src: frame.src || '', hidden: hidden(frame) })),
+      resources,
+      downloads: downloadUrls,
+      meta_refresh: metaRefresh(),
+      // window.open cannot be observed retroactively; the inline source is a
+      // useful conservative signal, not an execution count.
+      popup_count: countMatches(lower, /window\.open\s*\(/g),
+      eval_atob:
+        lower.includes('eval(') && lower.includes('atob(')
+          ? countMatches(lower, /eval\s*\(\s*atob/g) || 1
+          : 0,
+      document_write_unescape:
+        lower.includes('document.write') && lower.includes('unescape(')
+          ? countMatches(lower, /unescape\s*\(/g) || 1
+          : 0,
+      hidden_iframes: frames.filter(hidden).length,
+      raw_ip_connections: rawIps.length,
+      crypto_mining: mining ? 1 : 0,
+      websocket_urls: websockets,
+      redirects: nav && typeof nav.redirectCount === 'number' ? nav.redirectCount : 0,
+    };
+  }
+
+  let lastSent = 0;
+  function send() {
+    const now = Date.now();
+    if (now - lastSent < 1000) return;
+    lastSent = now;
+    chrome.runtime
+      .sendMessage({ type: 'scan', features: collect() })
+      .catch(() => {
+        // The extension may have been reloaded; the page stays untouched.
+      });
+  }
+
+  send();
+  // Late synchronous scripts and DOM mutations are common on ad-heavy pages.
+  setTimeout(send, 1800);
+})();

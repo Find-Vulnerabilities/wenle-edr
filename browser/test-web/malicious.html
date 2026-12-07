@@ -1,0 +1,22 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <title>Wenle malicious-behaviour fixture</title>
+  </head>
+  <body>
+    <h1>Wenle web behaviour fixture</h1>
+    <p>This page is harmless; it only carries behaviour-shaped strings.</p>
+    <script>
+      // Harmless test payload: the decoded text is a console.log.
+      const miner = 'coinhive';
+      const engine = 'WebAssembly';
+      eval(atob('Y29uc29sZS5sb2coJ3dlbmxlIGZpeHR1cmUnKQ=='));
+      document.write(unescape('%3Cspan%20hidden%3Efixture%3C/span%3E'));
+    </script>
+    <div style="display: none">
+      <iframe src="/frame" width="1" height="1" aria-hidden="true"></iframe>
+    </div>
+    <p><a href="/setup.exe" download>Download fixture</a></p>
+  </body>
+</html>

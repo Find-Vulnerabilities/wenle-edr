@@ -1,0 +1,18 @@
+[package]
+name = "av-web"
+description = "Behavioural website risk assessment for the Wenle browser bridge"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+authors.workspace = true
+repository.workspace = true
+
+[dependencies]
+av-scan = { workspace = true }
+serde = { workspace = true }
+serde_json = { workspace = true }
+
+[[bin]]
+name = "wenle-webbridge"
+path = "src/bin/wenle_webbridge.rs"

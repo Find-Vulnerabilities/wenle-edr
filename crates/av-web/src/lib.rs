@@ -1,0 +1,291 @@
+//! Behavioural website risk assessment.
+//!
+//! This is deliberately **not** a phishing classifier. It looks at what a page
+//! does: obfuscated execution, hidden frames, forced navigation, drive-by
+//! downloads, crypto-mining and connections to raw IPs. Credential forms,
+//! brand names and login-page similarity are not features here.
+//!
+//! The AI half is the existing `av-scan` script model, unchanged. It is used as
+//! one signal over inline scripts, not as a page classifier. Deterministic rules
+//! carry the behaviours the script model was not trained for.
+
+use serde::{Deserialize, Serialize};
+
+/// A frame as observed by the content script.
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+pub struct FrameFeature {
+    #[serde(default)]
+    pub src: String,
+    #[serde(default)]
+    pub hidden: bool,
+}
+
+/// Features the extension sends to the native host. Every field is optional so
+/// an older extension still parses on a newer host.
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+pub struct PageFeatures {
+    #[serde(default)]
+    pub url: String,
+    #[serde(default)]
+    pub scripts: Vec<String>,
+    #[serde(default)]
+    pub script_srcs: Vec<String>,
+    #[serde(default)]
+    pub iframes: Vec<FrameFeature>,
+    #[serde(default)]
+    pub resources: Vec<String>,
+    #[serde(default)]
+    pub downloads: Vec<String>,
+    #[serde(default)]
+    pub meta_refresh: Option<String>,
+    #[serde(default)]
+    pub popup_count: u32,
+    #[serde(default)]
+    pub eval_atob: u32,
+    #[serde(default)]
+    pub document_write_unescape: u32,
+    #[serde(default)]
+    pub hidden_iframes: u32,
+    #[serde(default)]
+    pub raw_ip_connections: u32,
+    #[serde(default)]
+    pub crypto_mining: u32,
+    #[serde(default)]
+    pub websocket_urls: Vec<String>,
+    #[serde(default)]
+    pub redirects: u32,
+}
+
+/// One deterministic reason for a score.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct Reason {
+    pub rule: String,
+    pub detail: String,
+    pub weight: f32,
+}
+
+/// The host's answer. `verdict` is intentionally only `malicious` or `clean`;
+/// `suspicious` is a reporting band the UI can use later, but the current
+/// product shows the interstitial only for `malicious`.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct Assessment {
+    pub verdict: String,
+    pub score: f32,
+    pub reasons: Vec<Reason>,
+    pub script_score: Option<f32>,
+}
+
+const WARNING_THRESHOLD: f32 = 0.86;
+
+/// Assess a page. The contract is conservative: a high score needs either a
+/// hard behavioural signal, or several independent weak ones. One string in a
+/// normal site must not produce the interstitial.
+pub fn assess(features: &PageFeatures) -> Assessment {
+    let mut reasons: Vec<Reason> = Vec::new();
+    let mut hard = false;
+    let mut add = |rule: &str, detail: String, weight: f32| {
+        reasons.push(Reason {
+            rule: rule.to_string(),
+            detail,
+            weight,
+        });
+    };
+
+    if features.eval_atob > 0 {
+        add(
+            "WEB-EVAL-ATOB",
+            format!("{} eval/atob obfuscation call(s)", features.eval_atob),
+            0.55,
+        );
+    }
+    if features.document_write_unescape > 0 {
+        add(
+            "WEB-WRITE-UNESCAPE",
+            format!(
+                "{} document.write/unescape call(s)",
+                features.document_write_unescape
+            ),
+            0.50,
+        );
+    }
+    if features.hidden_iframes > 0 {
+        add(
+            "WEB-HIDDEN-IFRAME",
+            format!("{} hidden frame(s)", features.hidden_iframes),
+            0.55,
+        );
+    }
+    if features.popup_count >= 5 {
+        add(
+            "WEB-POPUP-BURST",
+            format!("{} popup(s)", features.popup_count),
+            0.35,
+        );
+    }
+    if features.raw_ip_connections > 0 {
+        add(
+            "WEB-RAW-IP",
+            format!(
+                "{} connection(s) to a raw IP",
+                features.raw_ip_connections
+            ),
+            0.45,
+        );
+    }
+    if features.crypto_mining > 0 {
+        hard = true;
+        add(
+            "WEB-CRYPTO-MINING",
+            "in-page crypto-mining behaviour".to_string(),
+            0.90,
+        );
+    }
+    if let Some(target) = features
+        .meta_refresh
+        .as_deref()
+        .filter(|target| !target.trim().is_empty())
+    {
+        add(
+            "WEB-META-REFRESH",
+            format!("forced refresh to {target}"),
+            0.35,
+        );
+    }
+    if features.redirects >= 3 {
+        add(
+            "WEB-REDIRECT-CHAIN",
+            format!("{} redirects", features.redirects),
+            0.30,
+        );
+    }
+    if features
+        .downloads
+        .iter()
+        .any(|url| executable_download(url))
+    {
+        hard = true;
+        add(
+            "WEB-DRIVE-BY-DOWNLOAD",
+            "page offers an executable download".to_string(),
+            0.90,
+        );
+    }
+    if features
+        .scripts
+        .iter()
+        .any(|script| looks_like_miner(script))
+    {
+        hard = true;
+        add(
+            "WEB-MINER-SCRIPT",
+            "miner construction found in inline script".to_string(),
+            0.70,
+        );
+    }
+
+    // The unchanged script model scores each inline script; the page takes the
+    // strongest score. This keeps one benign minified library from dominating.
+    let script_score = features
+        .scripts
+        .iter()
+        .filter(|script| script.len() >= 16)
+        .filter_map(|script| av_scan::script_model::score(script.as_bytes()))
+        .reduce(f32::max);
+    if let Some(score) = script_score {
+        if score >= av_scan::script_model::MALICIOUS_THRESHOLD {
+            add(
+                "WEB-SCRIPT-AI",
+                format!("script AI score {score:.3}"),
+                0.85,
+            );
+        }
+    }
+
+    let combined = 1.0
+        - reasons
+            .iter()
+            .map(|reason| 1.0 - reason.weight.clamp(0.0, 1.0))
+            .product::<f32>();
+    let enough_evidence = hard || reasons.len() >= 2 || script_score.is_some_and(|s| s >= 0.95);
+    let malicious = combined >= WARNING_THRESHOLD && enough_evidence;
+
+    Assessment {
+        verdict: if malicious {
+            "malicious".to_string()
+        } else {
+            "clean".to_string()
+        },
+        score: combined,
+        reasons,
+        script_score,
+    }
+}
+
+fn executable_download(url: &str) -> bool {
+    let lower = url.to_ascii_lowercase();
+    let path = lower.split(['?', '#']).next().unwrap_or(&lower);
+    [".exe", ".scr", ".hta", ".msi", ".bat", ".cmd", ".ps1"]
+        .iter()
+        .any(|extension| path.ends_with(extension))
+}
+
+fn looks_like_miner(script: &str) -> bool {
+    let lower = script.to_ascii_lowercase();
+    (lower.contains("coinhive") || lower.contains("cryptonight") || lower.contains("minero"))
+        && (lower.contains("wasm") || lower.contains("webassembly") || lower.contains("worker"))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn features() -> PageFeatures {
+        PageFeatures::default()
+    }
+
+    #[test]
+    fn a_plain_page_is_clean() {
+        let mut page = features();
+        page.scripts.push("console.log('hello');".to_string());
+        let assessment = assess(&page);
+        assert_eq!(assessment.verdict, "clean");
+        assert!(assessment.score < WARNING_THRESHOLD);
+    }
+
+    #[test]
+    fn obfuscated_eval_and_hidden_frame_warn() {
+        let mut page = features();
+        page.eval_atob = 1;
+        page.hidden_iframes = 1;
+        page.scripts.push("eval(atob('ZG9jdW1lbnQud3JpdGU='));".to_string());
+        let assessment = assess(&page);
+        assert_eq!(assessment.verdict, "malicious");
+        assert!(assessment.reasons.iter().any(|reason| reason.rule == "WEB-EVAL-ATOB"));
+    }
+
+    #[test]
+    fn crypto_mining_is_hard_signal() {
+        let mut page = features();
+        page.crypto_mining = 1;
+        let assessment = assess(&page);
+        assert_eq!(assessment.verdict, "malicious");
+        assert!(assessment.score >= WARNING_THRESHOLD);
+    }
+
+    #[test]
+    fn one_weak_signal_is_not_enough() {
+        let mut page = features();
+        page.redirects = 1;
+        let assessment = assess(&page);
+        assert_eq!(assessment.verdict, "clean");
+    }
+
+    #[test]
+    fn executable_download_is_drive_by() {
+        let mut page = features();
+        page.downloads.push("https://example.test/setup.exe".to_string());
+        let assessment = assess(&page);
+        assert_eq!(assessment.verdict, "malicious");
+        assert!(assessment.reasons.iter().any(|reason| reason.rule == "WEB-DRIVE-BY-DOWNLOAD"));
+    }
+}

@@ -1,0 +1,46 @@
+﻿{
+    "manifest_version":  3,
+    "name":  "Wenle Web Guard",
+    "version":  "0.1.0",
+    "description":  "Behavioural website protection. Does not classify phishing.",
+    "permissions":  [
+                        "nativeMessaging",
+                        "storage",
+                        "tabs",
+                        "webNavigation"
+                    ],
+    "host_permissions":  [
+                             "\u003call_urls\u003e"
+                         ],
+    "background":  {
+                       "service_worker":  "background.js"
+                   },
+    "content_scripts":  [
+                            {
+                                "matches":  [
+                                                "\u003call_urls\u003e"
+                                            ],
+                                "js":  [
+                                           "content.js"
+                                       ],
+                                "run_at":  "document_idle",
+                                "all_frames":  false
+                            }
+                        ],
+    "web_accessible_resources":  [
+                                     {
+                                         "resources":  [
+                                                           "warning.html",
+                                                           "warning.js",
+                                                           "warning.css"
+                                                       ],
+                                         "matches":  [
+                                                         "\u003call_urls\u003e"
+                                                     ]
+                                     }
+                                 ],
+    "action":  {
+                   "default_title":  "Wenle Web Guard"
+               },
+    "key":  "MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEAotm3nfMLeARMOlfVCdAbDZxTcAQ7vlppOu/dTUfhewYOclmznoGxZoylMAaryGfA4+takZUvC+ACTZnDITW061vV/JsXvDkAgqbY3wlBvGcC0IhfRThlALnjZSNKH/wd24nUTHSVlgce8ssE1TKajChIXljMlxO7o0YS5Q+nQtYIfDx91zB6feYzqlZVFRACliXDd565MKFVW5tgx6qvs7PTDIIbDhSXSWOj29tFY8xxDNO71Aa8jHxpvsEmE6c8bT9lo5KdHRkrvIoPUkOA59i7AZU6CEmjJdI2F4UddLWrn5KS8n4S8g4GwnF498jtShWvJoZ5Mh5+9t0PBE0xFwIDAQAB"
+}

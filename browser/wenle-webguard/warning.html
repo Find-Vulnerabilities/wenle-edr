@@ -1,0 +1,36 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>This website may be dangerous</title>
+    <link rel="stylesheet" href="warning.css" />
+  </head>
+  <body>
+    <main class="card">
+      <div class="mark" aria-hidden="true">!</div>
+      <h1>This website may be dangerous</h1>
+      <p class="lead">
+        Wenle detected behaviour on this page that is commonly used by malicious
+        websites.
+      </p>
+
+      <button id="more" class="secondary" type="button">More</button>
+
+      <section id="details" class="details" hidden>
+        <h2>What was detected</h2>
+        <p id="reasons">Behavioural risk signal detected.</p>
+        <p class="score">Risk score: <span id="score">unknown</span></p>
+      </section>
+
+      <div id="continue-wrap" class="continue-wrap" hidden>
+        <button id="continue" class="danger" type="button">Continue at risk</button>
+        <p class="fineprint">
+          Only continue if you trust this site. Wenle will not ask again for this
+          visit.
+        </p>
+      </div>
+    </main>
+    <script src="warning.js"></script>
+  </body>
+</html>

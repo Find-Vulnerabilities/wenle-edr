@@ -30,3 +30,7 @@ crates/av-driver/.libclang/
 /data/logs
 /data/cache
 /data/config.toml
+
+browser/test-web/server.log
+browser/test-web/warning.png
+browser/test-web/vm-server.log

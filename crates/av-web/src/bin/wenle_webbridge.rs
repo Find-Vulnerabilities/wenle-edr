@@ -1,0 +1,77 @@
+//! Native-messaging host for the Wenle browser extension.
+//!
+//! Chrome and Edge frame native messages as a 32-bit little-endian length
+//! followed by that many bytes of UTF-8 JSON. Only framed JSON ever goes to
+//! stdout; diagnostics go to stderr, because a stray `println!` corrupts the
+//! protocol and the browser closes the port.
+
+use std::io::{self, Read, Write};
+
+use av_web::{assess, PageFeatures};
+use serde::Deserialize;
+use serde_json::json;
+
+#[derive(Debug, Deserialize)]
+struct Request {
+    features: PageFeatures,
+}
+
+fn read_message() -> io::Result<Option<Vec<u8>>> {
+    let mut length = [0u8; 4];
+    match io::stdin().read_exact(&mut length) {
+        Ok(()) => {}
+        Err(error) if error.kind() == io::ErrorKind::UnexpectedEof => return Ok(None),
+        Err(error) => return Err(error),
+    }
+    let length = u32::from_le_bytes(length) as usize;
+    // Native messaging's own limit is 1 MiB from the browser to the host. A
+    // little headroom is fine; a huge length is a corrupt frame, not a page.
+    if length > 4 * 1024 * 1024 {
+        return Err(io::Error::new(
+            io::ErrorKind::InvalidData,
+            "native message is larger than 4 MiB",
+        ));
+    }
+    let mut payload = vec![0u8; length];
+    io::stdin().read_exact(&mut payload)?;
+    Ok(Some(payload))
+}
+
+fn write_message(value: &serde_json::Value) -> io::Result<()> {
+    let bytes = serde_json::to_vec(value)?;
+    if bytes.len() > 4 * 1024 * 1024 {
+        return Err(io::Error::new(
+            io::ErrorKind::InvalidData,
+            "response is larger than 4 MiB",
+        ));
+    }
+    let mut stdout = io::stdout().lock();
+    stdout.write_all(&(bytes.len() as u32).to_le_bytes())?;
+    stdout.write_all(&bytes)?;
+    stdout.flush()
+}
+
+fn main() {
+    loop {
+        let payload = match read_message() {
+            Ok(Some(payload)) => payload,
+            Ok(None) => break,
+            Err(error) => {
+                eprintln!("wenle-webbridge: read failed: {error}");
+                break;
+            }
+        };
+        let response = match serde_json::from_slice::<Request>(&payload) {
+            Ok(request) => {
+                let assessment = assess(&request.features);
+                serde_json::to_value(assessment)
+                    .unwrap_or_else(|error| json!({ "error": error.to_string() }))
+            }
+            Err(error) => json!({ "error": format!("invalid request: {error}") }),
+        };
+        if let Err(error) = write_message(&response) {
+            eprintln!("wenle-webbridge: write failed: {error}");
+            break;
+        }
+    }
+}
