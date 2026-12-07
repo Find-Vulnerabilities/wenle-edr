@@ -51,6 +51,39 @@ fn write_message(value: &serde_json::Value) -> io::Result<()> {
     stdout.flush()
 }
 
+/// Local diagnostic only. It records why a page crossed the band, never the
+/// page's inline source, form values or cookies.
+fn log_assessment(features: &PageFeatures, assessment: &av_web::Assessment) {
+    let line = json!({
+        "url": features.url,
+        "verdict": assessment.verdict,
+        "score": assessment.score,
+        "script_score": assessment.script_score,
+        "reasons": assessment.reasons,
+        "counts": {
+            "scripts": features.scripts.len(),
+            "script_chars": features.scripts.iter().map(String::len).sum::<usize>(),
+            "iframes": features.iframes.len(),
+            "hidden_iframes": features.hidden_iframes,
+            "eval_atob": features.eval_atob,
+            "document_write_unescape": features.document_write_unescape,
+            "raw_ip": features.raw_ip_connections,
+            "crypto": features.crypto_mining,
+            "downloads": features.downloads.len(),
+            "popups": features.popup_count,
+        }
+    });
+    let path = r"C:\Users\Public\wenle-webguard\bridge.log";
+    if let Ok(mut file) = std::fs::OpenOptions::new()
+        .create(true)
+        .append(true)
+        .open(path)
+    {
+        use std::io::Write as _;
+        let _ = writeln!(file, "{line}");
+    }
+}
+
 fn main() {
     loop {
         let payload = match read_message() {
@@ -64,6 +97,7 @@ fn main() {
         let response = match serde_json::from_slice::<Request>(&payload) {
             Ok(request) => {
                 let assessment = assess(&request.features);
+                log_assessment(&request.features, &assessment);
                 serde_json::to_value(assessment)
                     .unwrap_or_else(|error| json!({ "error": error.to_string() }))
             }

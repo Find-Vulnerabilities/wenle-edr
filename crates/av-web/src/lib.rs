@@ -182,6 +182,14 @@ pub fn assess(features: &PageFeatures) -> Assessment {
             0.70,
         );
     }
+    if features.hidden_iframes > 0 && features.raw_ip_connections > 0 {
+        hard = true;
+        add(
+            "WEB-HIDDEN-RAW-IP",
+            "hidden frame talking to a raw IP".to_string(),
+            0.60,
+        );
+    }
 
     // The unchanged script model scores each inline script; the page takes the
     // strongest score. This keeps one benign minified library from dominating.
@@ -206,8 +214,11 @@ pub fn assess(features: &PageFeatures) -> Assessment {
             .iter()
             .map(|reason| 1.0 - reason.weight.clamp(0.0, 1.0))
             .product::<f32>();
-    let enough_evidence = hard || reasons.len() >= 2 || script_score.is_some_and(|s| s >= 0.95);
-    let malicious = combined >= WARNING_THRESHOLD && enough_evidence;
+    // A high script-model score and a couple of hidden frames are normal on
+    // large first-party sites such as Google Search. The warning band therefore
+    // requires at least one hard behavioural signal; AI alone is supporting
+    // evidence, never the trigger.
+    let malicious = combined >= WARNING_THRESHOLD && hard;
 
     Assessment {
         verdict: if malicious {
@@ -253,14 +264,28 @@ mod tests {
     }
 
     #[test]
-    fn obfuscated_eval_and_hidden_frame_warn() {
+    fn google_like_script_signals_are_clean() {
         let mut page = features();
         page.eval_atob = 1;
-        page.hidden_iframes = 1;
+        page.hidden_iframes = 2;
+        page.iframes = vec![FrameFeature::default(); 2];
         page.scripts.push("eval(atob('ZG9jdW1lbnQud3JpdGU='));".to_string());
         let assessment = assess(&page);
+        // Large first-party JavaScript and hidden frames exist on Google
+        // Search; without a hard behavioural signal this must stay clean.
+        assert_eq!(assessment.verdict, "clean");
+        assert!(assessment.reasons.iter().any(|reason| reason.rule == "WEB-SCRIPT-AI") || assessment.reasons.iter().any(|reason| reason.rule == "WEB-EVAL-ATOB"));
+    }
+
+    #[test]
+    fn hidden_frame_with_raw_ip_is_hard_signal() {
+        let mut page = features();
+        page.hidden_iframes = 1;
+        page.raw_ip_connections = 1;
+        page.eval_atob = 1;
+        let assessment = assess(&page);
         assert_eq!(assessment.verdict, "malicious");
-        assert!(assessment.reasons.iter().any(|reason| reason.rule == "WEB-EVAL-ATOB"));
+        assert!(assessment.reasons.iter().any(|reason| reason.rule == "WEB-HIDDEN-RAW-IP"));
     }
 
     #[test]
