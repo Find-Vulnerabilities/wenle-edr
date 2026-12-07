@@ -1024,6 +1024,70 @@ const VULNERABLE_DRIVER_IMAGES: [&[u8]; 12] = [
 
 /// Whether this `RegNtPreSetValueKey` writes an `ImagePath` naming one of
 /// [`VULNERABLE_DRIVER_IMAGES`].
+/// Images allowed to change file associations for the user.
+///
+/// `SystemSettings.exe` is longer than the kernel's 15-byte `ImageFileName`,
+/// so the allowlist compares its stable prefix. `explorer.exe` is what the
+/// Open-with UI runs. Every other image, including reg.exe and PowerShell, is
+/// refused: those are scriptable and are exactly the paths malware uses.
+const ASSOCIATION_UI_IMAGES: [&[u8]; 2] = [b"explorer.exe", b"SystemSettings"];
+
+fn caller_is_association_ui() -> bool {
+    // SAFETY: `IoGetCurrentProcess` takes no arguments, can be called at any
+    // IRQL, and returns the EPROCESS of the calling thread.
+    let process = unsafe { wdk_sys::ntddk::IoGetCurrentProcess() };
+    if process.is_null() {
+        return false;
+    }
+    // SAFETY: the pointer is `EPROCESS.ImageFileName`, a fixed array kept for
+    // the life of the process, and this thread is that process.
+    let name = unsafe { flt::PsGetProcessImageFileName(process.cast::<c_void>()) };
+    if name.is_null() {
+        return false;
+    }
+    // SAFETY: the array's width is `IMAGE_NAME_BYTES`; the slice is read and
+    // dropped inside this function.
+    let field = unsafe { core::slice::from_raw_parts(name, IMAGE_NAME_BYTES) };
+    let end = field.iter().position(|byte| *byte == 0).unwrap_or(field.len());
+    let field = &field[..end];
+    ASSOCIATION_UI_IMAGES.iter().any(|trusted| {
+        field.len() >= trusted.len() && field[..trusted.len()].eq_ignore_ascii_case(trusted)
+    })
+}
+
+/// Whether a registry path names the file-association namespace.
+///
+/// The path is the key path, with the value name appended when this is a
+/// value-set. Every extension is covered; this is deliberately not `.txt`.
+fn is_association_path(path: &[u16]) -> bool {
+    contains_ascii_ci(path, "\\fileexts\\")
+        || contains_ascii_ci(path, "\\systemfileassociations\\")
+        || contains_ascii_ci(path, "\\shell\\open\\command")
+        || contains_ascii_ci(path, "\\shell\\edit\\command")
+        || contains_ascii_ci(path, "\\openwithprogids")
+        || contains_ascii_ci(path, "\\openwithlist")
+        || contains_ascii_ci(path, "\\software\\classes\\.")
+}
+
+/// Whether this `RegNtPreSetValueKey` changes a file association from a
+/// process that is not the user's association UI. This is a deterministic
+/// policy check: it does not consult the service, so the write fails even
+/// while the service is stopped.
+unsafe fn blocked_association_write(argument2: *mut c_void, path: &mut [u16]) -> bool {
+    if caller_is_association_ui() {
+        return false;
+    }
+    let info = argument2.cast::<flt::RegSetValueKeyInformation>();
+    if info.is_null() {
+        return false;
+    }
+    let (object, value_name) = unsafe { ((*info).object, (*info).value_name) };
+    let Some(units) = (unsafe { named_value_path(object, value_name, path) }) else {
+        return false;
+    };
+    is_association_path(&path[..units])
+}
+
 unsafe fn blocked_driver_image(argument2: *mut c_void, path: &mut [u16]) -> bool {
     let info = argument2.cast::<flt::RegSetValueKeyInformation>();
     if info.is_null() {
@@ -1074,22 +1138,20 @@ unsafe extern "system" fn registry_notify(
     argument1: *mut c_void,
     argument2: *mut c_void,
 ) -> flt::NtStatus {
-    // Registry callbacks run at `PASSIVE_LEVEL`, and this is where that becomes
-    // a checked fact rather than an assumption: `CmCallbackGetKeyObjectIDEx`
-    // is capped at `APC_LEVEL`.
-    if !flt::may_block_for_the_service() {
-        return STATUS_SUCCESS;
-    }
-    // Nobody to tell. See the cost note above.
-    // The BYOVD gate. It runs before the "is a service connected" check
-    // on purpose: a vulnerable driver's ImagePath is refused whether or not
-    // the user-mode service is running.
+    // The association gate is deterministic and must not depend on whether the
+    // service is currently available; run it before any early return.
     let guarded_class = argument1 as usize as i32;
     if guarded_class == flt::REG_NT_SET_VALUE_KEY {
         let mut guarded = [0u16; MAX_PATH_UNITS];
         if unsafe { blocked_driver_image(argument2, &mut guarded) } {
             return STATUS_ACCESS_DENIED;
         }
+        if unsafe { blocked_association_write(argument2, &mut guarded) } {
+            return STATUS_ACCESS_DENIED;
+        }
+    }
+    if !flt::may_block_for_the_service() {
+        return STATUS_SUCCESS;
     }
     if CLIENT_PORT.load(Ordering::Acquire).is_null() {
         return STATUS_SUCCESS;
