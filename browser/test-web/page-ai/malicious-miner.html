@@ -1,0 +1,13 @@
+<!doctype html>
+<html lang="en">
+  <head><meta charset="utf-8"><title>Malicious miner fixture</title></head>
+  <body>
+    <h1>Miner fixture</h1>
+    <script>
+      // Harmless strings that match miner runtime evidence; no miner loads.
+      const miner = 'new CoinHive.Anonymous miner.start';
+      const engine = 'WebAssembly';
+      eval(atob('Y29uc29sZS5sb2coJ21pbmVyIGZpeHR1cmUnKQ=='));
+    </script>
+  </body>
+</html>

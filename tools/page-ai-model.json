@@ -1,0 +1,93 @@
+{
+  "kind": "page-behaviour-tree-prototype",
+  "features": [
+    "scripts",
+    "script_chars_log",
+    "iframes",
+    "hidden_iframes",
+    "hidden_cross_origin",
+    "eval_atob",
+    "document_write_unescape",
+    "raw_public_ip",
+    "crypto_keywords",
+    "miner_runtime",
+    "miner_hosts",
+    "auto_download",
+    "downloads",
+    "popups",
+    "redirects",
+    "script_score"
+  ],
+  "tree": {
+    "leaf": false,
+    "feature": 1,
+    "threshold": 5.655637144497058,
+    "left": {
+      "leaf": false,
+      "feature": 1,
+      "threshold": 5.04031452464427,
+      "left": {
+        "leaf": false,
+        "feature": 0,
+        "threshold": 0.5,
+        "left": {
+          "leaf": true,
+          "probability": 0.7894736842105263,
+          "positive": 2,
+          "count": 4
+        },
+        "right": {
+          "leaf": true,
+          "probability": 0.0,
+          "positive": 0,
+          "count": 3
+        },
+        "probability": 0.6,
+        "positive": 2,
+        "count": 7
+      },
+      "right": {
+        "leaf": true,
+        "probability": 1.0,
+        "positive": 2,
+        "count": 2
+      },
+      "probability": 0.75,
+      "positive": 4,
+      "count": 9
+    },
+    "right": {
+      "leaf": true,
+      "probability": 0.0,
+      "positive": 0,
+      "count": 10
+    },
+    "probability": 0.5,
+    "positive": 4,
+    "count": 19
+  },
+  "threshold": 0.5,
+  "groups": 19,
+  "malicious_groups": 4,
+  "leave_one_url_out": {
+    "tp": 0,
+    "tn": 10,
+    "fp": 5,
+    "fn": 4,
+    "accuracy": 0.5263157894736842,
+    "precision": 0.0,
+    "recall": 0.0,
+    "f1": 0.0
+  },
+  "logistic_leave_one_url_out": {
+    "tp": 1,
+    "tn": 14,
+    "fp": 1,
+    "fn": 3,
+    "accuracy": 0.7894736842105263,
+    "precision": 0.5,
+    "recall": 0.25,
+    "f1": 0.3333333333333333
+  },
+  "note": "Prototype only: corpus is normal sites plus synthetic behaviour fixtures; metrics are not a real-world claim."
+}

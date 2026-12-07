@@ -1,0 +1,14 @@
+<!doctype html>
+<html lang="en">
+  <head><meta charset="utf-8"><title>Benign app scripts</title></head>
+  <body>
+    <h1>Benign single-page application</h1>
+    <div id="app"></div>
+    <script>
+      const config = 'aGVsbG8=';
+      eval(atob(config));
+      document.write(unescape('%3Cspan%3Eready%3C/span%3E'));
+    </script>
+    <div style="display:none"><iframe src="/page-ai/benign-article.html"></iframe></div>
+  </body>
+</html>
