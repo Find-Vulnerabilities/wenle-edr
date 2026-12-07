@@ -36,6 +36,11 @@ pub struct PageFeatures {
     pub resources: Vec<String>,
     #[serde(default)]
     pub downloads: Vec<String>,
+    /// Set only by a content script that can distinguish an ordinary link from
+    /// an automatic navigation to an executable. The old `downloads` vector is
+    /// retained for diagnostics but cannot trigger a warning by itself.
+    #[serde(default)]
+    pub auto_download: bool,
     #[serde(default)]
     pub meta_refresh: Option<String>,
     #[serde(default)]
@@ -158,15 +163,11 @@ pub fn assess(features: &PageFeatures) -> Assessment {
             0.30,
         );
     }
-    if features
-        .downloads
-        .iter()
-        .any(|url| executable_download(url))
-    {
+    if features.auto_download {
         hard = true;
         add(
             "WEB-DRIVE-BY-DOWNLOAD",
-            "page offers an executable download".to_string(),
+            "automatic navigation to an executable".to_string(),
             0.90,
         );
     }
@@ -309,8 +310,19 @@ mod tests {
     fn executable_download_is_drive_by() {
         let mut page = features();
         page.downloads.push("https://example.test/setup.exe".to_string());
+        page.auto_download = true;
         let assessment = assess(&page);
         assert_eq!(assessment.verdict, "malicious");
         assert!(assessment.reasons.iter().any(|reason| reason.rule == "WEB-DRIVE-BY-DOWNLOAD"));
+    }
+
+    #[test]
+    fn an_executable_link_without_automatic_navigation_is_clean() {
+        let mut page = features();
+        page.downloads.push("https://example.test/setup.exe".to_string());
+        page.hidden_iframes = 2;
+        let assessment = assess(&page);
+        assert_eq!(assessment.verdict, "clean");
+        assert!(!assessment.reasons.iter().any(|reason| reason.rule == "WEB-DRIVE-BY-DOWNLOAD"));
     }
 }

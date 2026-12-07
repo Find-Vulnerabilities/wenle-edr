@@ -100,6 +100,7 @@
       iframes: frames.map((frame) => ({ src: frame.src || '', hidden: hidden(frame) })),
       resources,
       downloads: downloadUrls,
+      auto_download: downloadUrls.length > 0,
       meta_refresh: refresh,
       // window.open cannot be observed retroactively; the inline source is a
       // useful conservative signal, not an execution count.
