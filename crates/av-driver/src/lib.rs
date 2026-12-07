@@ -354,7 +354,7 @@ const FLT_REGISTRATION_VERSION: u16 = 0x0203;
 /// client cannot disagree about it.
 ///
 /// It used to be a literal here, and it disagreed with the literal in `av-core`
-/// — see `av_driver_proto::port`, which is now the only place it is spelled.
+/// â€” see `av_driver_proto::port`, which is now the only place it is spelled.
 const PORT_NAME: &[u8] = av_driver_proto::PORT_NAME_BYTES;
 
 // The conversion from `DecisionPolicy`'s milliseconds to `FltSendMessage`'s
@@ -371,7 +371,7 @@ const PORT_NAME: &[u8] = av_driver_proto::PORT_NAME_BYTES;
 // documentation for the same clock also names: the coarser spelling is a
 // `#define` over `KUSER_SHARED_DATA.InterruptTime` (`wdm.h` 4684) rather than an
 // export, so a declaration of it links nothing. That is measured rather than
-// assumed — `KeQueryInterruptTime` with its terminating NUL occurs zero times in
+// assumed â€” `KeQueryInterruptTime` with its terminating NUL occurs zero times in
 // `Lib\10.0.26100.0\km\x64\ntoskrnl.lib` and `KeQueryInterruptTimePrecise`
 // occurs five. The precise one is the one a driver can link.
 //
@@ -475,9 +475,9 @@ static PROCESS_NOTIFY_STATUS: AtomicI32 = AtomicI32::new(STATUS_REGISTRATION_UNA
 /// through the same channel: a
 /// [`SubjectKind::Protection`](av_driver_proto::SubjectKind::Protection) event
 /// the moment a service connects. The two are separate events rather than one
-/// because they are separate questions — process-start notifications are how the
+/// because they are separate questions â€” process-start notifications are how the
 /// memory monitor learns a process exists, and object callbacks are how this
-/// product keeps a handle to itself from being turned into a termination — and a
+/// product keeps a handle to itself from being turned into a termination â€” and a
 /// machine can have one and not the other.
 ///
 /// `STATUS_SUCCESS` is the one value that means the callbacks are registered.
@@ -486,8 +486,8 @@ static OB_STATUS: AtomicI32 = AtomicI32::new(STATUS_REGISTRATION_UNATTEMPTED);
 /// The handle `ObRegisterCallbacks` returned, or null when there is none.
 ///
 /// Kept rather than discarded because `ObUnRegisterCallbacks` is the only way to
-/// undo the registration, and it takes this value. The alternative — leaving the
-/// callbacks registered across an unload — is a callback into a driver that has
+/// undo the registration, and it takes this value. The alternative â€” leaving the
+/// callbacks registered across an unload â€” is a callback into a driver that has
 /// been unloaded, which is a bugcheck rather than a leak.
 static OB_HANDLE: AtomicPtr<c_void> = AtomicPtr::new(core::ptr::null_mut());
 
@@ -497,7 +497,7 @@ static OB_HANDLE: AtomicPtr<c_void> = AtomicPtr::new(core::ptr::null_mut());
 /// reported through the same channel: a
 /// [`SubjectKind::Registry`](av_driver_proto::SubjectKind::Registry) event the
 /// moment a service connects. Registry notifications are how a key creation or a
-/// value write is seen at all — the file callbacks cannot see them — and they
+/// value write is seen at all â€” the file callbacks cannot see them â€” and they
 /// fail independently of both other mechanisms.
 static REGISTRY_STATUS: AtomicI32 = AtomicI32::new(STATUS_REGISTRATION_UNATTEMPTED);
 
@@ -519,7 +519,7 @@ static REGISTRY_REGISTERED: AtomicBool = AtomicBool::new(false);
 /// The value of [`PROCESS_NOTIFY_STATUS`] and [`OB_STATUS`] before the attempt.
 ///
 /// Not `STATUS_SUCCESS`, which would make a driver that had never asked report
-/// itself as registered — the one wrong answer this whole mechanism exists to
+/// itself as registered â€” the one wrong answer this whole mechanism exists to
 /// prevent. No `NTSTATUS` the kernel returns has this value: the severity bits
 /// are `01` (informational), the customer bit is set, and `0x7FFF` is a
 /// reserved facility.
@@ -542,7 +542,7 @@ const STATUS_REGISTRATION_UNATTEMPTED: i32 = i32::MAX;
 ///
 /// * *This* value says the buffer has been filled. It is the one that
 ///   establishes the happens-before edge a reader needs, and zero means "never
-///   filled" — which is why it cannot double as "not armed". A gate that was
+///   filled" â€” which is why it cannot double as "not armed". A gate that was
 ///   armed and then disarmed would have to zero it, and the next arm would then
 ///   be a second write into a buffer a reader could be looking at.
 /// * [`GATE_ARMED`] says whether the gate is on right now. That one goes both
@@ -574,7 +574,7 @@ impl GateDirectory {
 // SAFETY: the buffer has exactly one writer, and it writes once, before
 // `GATE_UNITS` is published with a release store; every reader reaches it
 // through an acquire load of that length. So a reader and the writer can never
-// overlap, which is the same argument `ExclusionTable` makes for its own cell —
+// overlap, which is the same argument `ExclusionTable` makes for its own cell â€”
 // with a different event (that one is filled before `FltStartFiltering`, this
 // one is filled at most once ever) leading to the same conclusion.
 unsafe impl Sync for GateDirectory {}
@@ -709,8 +709,8 @@ static EXCLUSIONS: ExclusionTable = ExclusionTable::new();
 /// than here, and that is the point of it being over there: it names directories
 /// that belong to the product, the product's own paths are spelled in
 /// `av_core::paths`, and a copy of those spellings kept next to the driver is a
-/// copy that can drift. It drifted once — the entry said `Wenle` where the
-/// product says `WenleAV` — and the entry then excluded nothing at all.
+/// copy that can drift. It drifted once â€” the entry said `Wenle` where the
+/// product says `WenleAV` â€” and the entry then excluded nothing at all.
 ///
 /// The exclusion table is read-only after start-up, because writing it from a
 /// callback would need a lock on the decision path.
@@ -789,7 +789,7 @@ pub unsafe extern "system" fn driver_entry(
     // anything: process-start notifications are how the memory monitor learns a
     // process exists, object callbacks are how this product keeps a handle to
     // itself from being turned into a termination, and the registry callback is
-    // how a key creation or a value write is seen at all — and a machine without
+    // how a key creation or a value write is seen at all â€” and a machine without
     // any of the three still scans and still blocks. Refusing to protect a
     // system because it could not protect itself is the worse of the two
     // failures, and it is the one that is invisible: the product would be absent
@@ -797,7 +797,7 @@ pub unsafe extern "system" fn driver_entry(
     //
     // What changed on 2026-10-09 is that no value is *thrown away* any more.
     // Every body exists now, and a body that never runs looks exactly like a
-    // machine on which nothing happens — so each answer is stored here and sent
+    // machine on which nothing happens â€” so each answer is stored here and sent
     // to the service when it connects.
 
     // SAFETY: `ObRegisterCallbacks` requires `PASSIVE_LEVEL` (it is documented
@@ -893,7 +893,7 @@ pub unsafe extern "system" fn driver_entry(
 /// executing. All three unregister calls block until the callbacks they are
 /// removing have returned, so each half is safe wherever it is called; the
 /// process half's guarantee is `PsSetCreateProcessNotifyRoutineEx`'s rather than
-/// blocking's, and both callers here satisfy it — `DriverEntry` has not started
+/// blocking's, and both callers here satisfy it â€” `DriverEntry` has not started
 /// filtering, and `FltUnregisterFilter` does not return until it has drained
 /// this filter's callbacks.
 unsafe fn unregister_notifications() {
@@ -931,8 +931,8 @@ unsafe fn unregister_notifications() {
 /// configuration manager copies out of it.
 ///
 /// The altitude is in the **minifilter** altitude numbering for the same reason
-/// `OB_CALLBACK_REGISTRATION`'s is — the two registrations share the namespace,
-/// and the published table is the only authority for it — so the value is one
+/// `OB_CALLBACK_REGISTRATION`'s is â€” the two registrations share the namespace,
+/// and the published table is the only authority for it â€” so the value is one
 /// above [`OB_ALTITUDE`]'s and inside the same `FSFilter Anti-Virus` band.
 ///
 /// # Safety
@@ -976,8 +976,8 @@ unsafe fn register_registry_callback(driver: *mut c_void) -> i32 {
 
 /// The registry callback: name the change, hand it to a worker, refuse nothing.
 ///
-/// Five `REG_NOTIFY_CLASS`es are reported — key created, key deleted, value set,
-/// value deleted, key renamed — and every other class returns immediately. The
+/// Five `REG_NOTIFY_CLASS`es are reported â€” key created, key deleted, value set,
+/// value deleted, key renamed â€” and every other class returns immediately. The
 /// set is what persistence and ransomware-relevant registry activity are made
 /// of; the rest of the registers (queries, enumerations, security changes) are
 /// volume rather than signal, and this callback sees all of it on a running
@@ -1067,6 +1067,10 @@ fn is_association_path(path: &[u16]) -> bool {
         || contains_ascii_ci(path, "\\openwithprogids")
         || contains_ascii_ci(path, "\\openwithlist")
         || contains_ascii_ci(path, "\\software\\classes\\.")
+        // HKCU\Software\Classes is surfaced by the configuration manager as
+        // \REGISTRY\USER\<sid>_Classes, not as \Software\Classes. This was the
+        // reason the first pre-op gate never fired on reg.exe.
+        || contains_ascii_ci(path, "_classes\\.")
 }
 
 /// Whether this `RegNtPreSetValueKey` changes a file association from a
@@ -1085,7 +1089,16 @@ unsafe fn blocked_association_write(argument2: *mut c_void, path: &mut [u16]) ->
     let Some(units) = (unsafe { named_value_path(object, value_name, path) }) else {
         return false;
     };
-    is_association_path(&path[..units])
+    let matched = is_association_path(&path[..units]);
+    // SAFETY: DbgPrint takes a static NUL-terminated format and two integers.
+    unsafe {
+        wdk_sys::ntddk::DbgPrint(
+            b"WENLE_ASSOC path units=%d matched=%d\n\0".as_ptr().cast::<i8>(),
+            units as u32,
+            matched as i32,
+        );
+    }
+    matched
 }
 
 /// The create half of the association gate. A new `.ext` key is refused
@@ -1158,6 +1171,17 @@ unsafe extern "system" fn registry_notify(
     // The association gate is deterministic and must not depend on whether the
     // service is currently available; run it before any early return.
     let guarded_class = argument1 as usize as i32;
+    if guarded_class == flt::REG_NT_SET_VALUE_KEY
+        || guarded_class == flt::REG_NT_PRE_CREATE_KEY_EX
+    {
+        // SAFETY: DbgPrint takes a static NUL-terminated format and one integer.
+        unsafe {
+            wdk_sys::ntddk::DbgPrint(
+                b"WENLE_ASSOC class=%d\n\0".as_ptr().cast::<i8>(),
+                guarded_class,
+            );
+        }
+    }
     if guarded_class == flt::REG_NT_SET_VALUE_KEY {
         let mut guarded = [0u16; MAX_PATH_UNITS];
         if unsafe { blocked_driver_image(argument2, &mut guarded) } {
@@ -1304,8 +1328,8 @@ unsafe extern "system" fn registry_notify(
 /// Where a registry value's data is, and what type it is.
 ///
 /// Live only for the duration of the callback that supplied it. The type is
-/// kept because `REG_MULTI_SZ`'s data is a different shape from `REG_SZ`'s —
-/// NUL-separated strings rather than one — and the conversion happens in
+/// kept because `REG_MULTI_SZ`'s data is a different shape from `REG_SZ`'s â€”
+/// NUL-separated strings rather than one â€” and the conversion happens in
 /// [`defer_registry_event`], which reads the data the way its type says.
 #[derive(Clone, Copy)]
 struct RegistryValue {
@@ -1320,7 +1344,7 @@ struct RegistryValue {
 /// Copy a counted string the kernel handed over into `out`.
 ///
 /// `None` when the pointer is null, the string names nothing, or it does not
-/// fit — a truncated key path names a different key, which is a worse answer
+/// fit â€” a truncated key path names a different key, which is a worse answer
 /// than no event.
 ///
 /// # Safety
@@ -1416,8 +1440,8 @@ unsafe fn named_value_path(
 /// The caller records that the prefix is a prefix; see
 /// [`av_driver_proto::wire::EVENT_VALUE_TRUNCATED`].
 ///
-/// The three string types are the only ones that reach here — the caller has
-/// already refused the binary ones — and `REG_MULTI_SZ` is converted from
+/// The three string types are the only ones that reach here â€” the caller has
+/// already refused the binary ones â€” and `REG_MULTI_SZ` is converted from
 /// NUL-separated strings to `;`-separated ones so that the whole list survives
 /// into a field that cannot hold a NUL.
 ///
@@ -1836,7 +1860,7 @@ static REFUSALS: av_driver_proto::refusal::RefusalMemo =
 /// The header documents `PS_CREATE_NOTIFY_INFO` as a structure whose fields are
 /// sometimes absent, and each case is checked rather than assumed:
 ///
-/// - `FileOpenNameAvailable` false: the name may be a **partial** name — the
+/// - `FileOpenNameAvailable` false: the name may be a **partial** name â€” the
 ///   module's base name, sometimes without an extension. Resolving one as
 ///   though it were a path names a file that may not exist and would not be the
 ///   one that started.
@@ -1862,9 +1886,9 @@ static REFUSALS: av_driver_proto::refusal::RefusalMemo =
 /// instead of running the program.
 ///
 /// **Why this exists at all**, measured in the test VM on 2026-10-18:
-/// `C:\Samples\wannacry.exe` was refused at the section gate at 12:32:53 —
+/// `C:\Samples\wannacry.exe` was refused at the section gate at 12:32:53 â€”
 /// `STATUS_INSUFFICIENT_RESOURCES`, the only status the filter manager honours
-/// for a created section — and the process running it was walked at 12:32:54.
+/// for a created section â€” and the process running it was walked at 12:32:54.
 /// In the same second, through the same gate, the refusal of
 /// `C:\Samples\taskdl.exe` was followed by no process at all. So the section
 /// refusal is not universally ignored: it is sometimes effective, and the
@@ -1898,7 +1922,7 @@ unsafe extern "C" fn process_notify(
     }
 
     // SAFETY: reading either member of the `Flags` union is reading the same
-    // four bytes the kernel filled in. Both are safe views of it — `Flags` is a
+    // four bytes the kernel filled in. Both are safe views of it â€” `Flags` is a
     // `ULONG`, and the bitfield unit is the header's declaration of the bits
     // within that `ULONG`, which is why the accessor exists at all rather than
     // this shifting `Flags` by a bit position this file would have to know.
@@ -1938,8 +1962,8 @@ unsafe extern "C" fn process_notify(
     // 2026-10-18 change to this callback: the veto below is a write into
     // `CreationStatus`, which is only possible during this call, and the memo it
     // consults is keyed by the DOS path. The conversion is a lookup in
-    // [`VOLUMES`] plus two copies — the volume table is primed when the service
-    // connects and answers from memory — so it does no I/O on the creating
+    // [`VOLUMES`] plus two copies â€” the volume table is primed when the service
+    // connects and answers from memory â€” so it does no I/O on the creating
     // thread, which is the property the old arrangement was protecting.
     //
     // SAFETY: `buffer` and `length` are the counted string the kernel handed
@@ -1954,8 +1978,8 @@ unsafe extern "C" fn process_notify(
         let device = unsafe { core::slice::from_raw_parts(buffer, units) };
         match device_to_dos_path(device, &VOLUMES, &mut dos) {
             Ok(path) => path,
-            // The reasons are `device_to_dos_path`'s own — a volume with no DOS
-            // letter, an embedded NUL, a parent component, a name too long — and
+            // The reasons are `device_to_dos_path`'s own â€” a volume with no DOS
+            // letter, an embedded NUL, a parent component, a name too long â€” and
             // every one means this is not a path the service could match a rule
             // against. Dropped rather than truncated, as before and for the same
             // reason: a truncated path names a different file.
@@ -1972,7 +1996,7 @@ unsafe extern "C" fn process_notify(
     // two are not redundant: `named` decides what may be *asked about*, and this
     // decides what may be *refused*. The section gate never stores an excluded
     // path, but a user can add an exclusion in the second between the refusal
-    // and the creation — and a user's exclusion is the freshest word this driver
+    // and the creation â€” and a user's exclusion is the freshest word this driver
     // has, newer than the engine's refusal. It is a few string comparisons
     // against a fixed table, which is what makes it affordable on the creation
     // path.
@@ -1981,7 +2005,7 @@ unsafe extern "C" fn process_notify(
     if refused {
         // SAFETY: `create_info` is the live `PS_CREATE_NOTIFY_INFO` the kernel
         // passed to this callback, and `CreationStatus` is declared `_Inout_`
-        // (`ntddk.h` 11211) — the header's own statement that a notify routine
+        // (`ntddk.h` 11211) â€” the header's own statement that a notify routine
         // may write it to fail the creation.
         // `STATUS_VIRUS_INFECTED` and not `STATUS_ACCESS_DENIED`: both refuse
         // the creation, and only one of them tells the user why. Windows turns
@@ -2004,9 +2028,9 @@ unsafe extern "C" fn process_notify(
     }
 
     // Null before `FltStartFiltering` and after `FltUnregisterFilter`. A
-    // process notification can arrive in neither window — `DriverEntry`
+    // process notification can arrive in neither window â€” `DriverEntry`
     // registers this routine after filtering starts, and the unload path
-    // deregisters it before unregistering the filter — so this is a guard.
+    // deregisters it before unregistering the filter â€” so this is a guard.
     let filter = FILTER.load(Ordering::Acquire);
     if filter.is_null() {
         return;
@@ -2040,7 +2064,7 @@ unsafe extern "C" fn process_notify(
     // identifier is a pointer whose value is the number. A process id fits in
     // 32 bits on this platform, which is also what the protocol's field is.
     pending.event.process_id = process_id as u32;
-    // SAFETY: as above — `create_info` is live for this call, and
+    // SAFETY: as above â€” `create_info` is live for this call, and
     // `ParentProcessId` is an `_In_ HANDLE` the kernel has already filled in
     // (`ntddk.h` 11206). Read here because the structure is not valid once this
     // callback returns. `HANDLE` is a pointer in `wdk-sys`; the same two-step
@@ -2060,7 +2084,7 @@ unsafe extern "C" fn process_notify(
     };
     pending.units = path.len() as u32;
     // The path is already the DOS form, and it is copied into the block because
-    // a callback cannot leave `dos` — its own stack — behind for the worker.
+    // a callback cannot leave `dos` â€” its own stack â€” behind for the worker.
     pending.path[..path.len()].copy_from_slice(path);
 
     unsafe {
@@ -2085,7 +2109,7 @@ unsafe extern "C" fn process_notify(
 ///
 /// # What this stopped doing on 2026-10-15
 ///
-/// It used to ask the service for a decision and wait for the answer — up to
+/// It used to ask the service for a decision and wait for the answer â€” up to
 /// [`DecisionPolicy::DEFAULT_TIMEOUT_MS`] on the calling thread, and up to
 /// `av-service`'s `DECISION_DEADLINE` on the port thread. **It could not act on
 /// that answer.** `av_service::filter_port`'s `refusing_gate` answers `false`
@@ -2094,8 +2118,8 @@ unsafe extern "C" fn process_notify(
 ///
 /// What the wait cost was not the answer but the port: that thread is the only
 /// reader of the decision port, and it is serial. While it was producing a
-/// verdict for this gate, the acquire-for-section request behind it — the one
-/// gate in this product that can refuse an execution — was waiting to be read.
+/// verdict for this gate, the acquire-for-section request behind it â€” the one
+/// gate in this product that can refuse an execution â€” was waiting to be read.
 /// And this gate is asked a great deal:
 ///
 /// * `FILE_EXECUTE` is `0x0020` and `FILE_TRAVERSE` is `0x0020`, so **every
@@ -2106,7 +2130,7 @@ unsafe extern "C" fn process_notify(
 ///   `FILE_EXECUTE` open, so listing a folder of programs arrives here too.
 ///
 /// That is the shape of the 2026-10-14 WannaCry run: the engine convicted the
-/// sample's files repeatedly — the service log carries the convictions — and
+/// sample's files repeatedly â€” the service log carries the convictions â€” and
 /// the sample ran, encrypted, and asked for a ransom anyway.
 ///
 /// # Why the ask was removed rather than made asynchronous
@@ -2116,9 +2140,9 @@ unsafe extern "C" fn process_notify(
 /// [`section_pre_operation`]'s own documentation says this product does not
 /// promise to stop. The execution itself is asked about by that callback, from
 /// a request volume of images rather than of opens, and it is the one that can
-/// refuse. What is given up is real and narrow — a file the engine would
+/// refuse. What is given up is real and narrow â€” a file the engine would
 /// convict is no longer noticed when something merely reads it, so it is no
-/// longer taken out of the vault's way before a user runs it — and it is the
+/// longer taken out of the vault's way before a user runs it â€” and it is the
 /// trade that buys the section gate its answer.
 ///
 /// # Safety
@@ -2226,7 +2250,7 @@ unsafe extern "system" fn create_pre_operation(
     // counter as the arm above: `DriverStats` has eight fields and none of them
     // is free, and a tenth counter is a protocol change rather than a comment.
     // So how much of this gate's traffic is the `FILE_TRAVERSE` mask is not
-    // separable here — which is worth knowing before anybody reads `allowed` as
+    // separable here â€” which is worth knowing before anybody reads `allowed` as
     // a count of files this gate looked at.
     //
     // The access check itself stays because it is the only thing in this
@@ -2564,7 +2588,7 @@ unsafe extern "system" fn write_pre_operation(
 /// # What this is for
 ///
 /// Ransomware's most legible signature is not the content of the files it
-/// writes — which is encrypted, and which the write notification above sees only
+/// writes â€” which is encrypted, and which the write notification above sees only
 /// as "something wrote a file". It is the *shape* of the file operations around
 /// them: a burst of renames into a new extension, or a burst of deletes of
 /// originals. Until this callback existed, this driver could not see either of
@@ -2593,7 +2617,7 @@ unsafe extern "system" fn write_pre_operation(
 /// `detail = 1` so that a consumer can tell a source name from a target one.
 ///
 /// A delete has no target: `path` is the file being deleted, and the event means
-/// "a delete was requested", not "the file is gone" — the delete happens when
+/// "a delete was requested", not "the file is gone" â€” the delete happens when
 /// the last handle closes, which can be long after this callback and can be
 /// never.
 ///
@@ -2819,8 +2843,8 @@ unsafe fn operation_file_dos_path(
 /// The rename target, converted to the DOS namespace, or `None`.
 ///
 /// `FILE_RENAME_INFORMATION` and `FILE_RENAME_INFORMATION_EX` have the same
-/// offsets for the three fields read here — a four-byte union, the root
-/// directory handle, the byte length — so one reader serves both. The name
+/// offsets for the three fields read here â€” a four-byte union, the root
+/// directory handle, the byte length â€” so one reader serves both. The name
 /// itself is at [`FILE_RENAME_NAME_OFFSET`], **not** at `size_of`, which rounds
 /// the header to 24 and would drop the first two characters of every name.
 ///
@@ -3159,7 +3183,7 @@ const OB_ALTITUDE: &[u8] = b"321001";
 ///
 /// `CmRegisterCallbackEx` orders registry callbacks by this string, and
 /// `ObRegisterCallbacks` answers `STATUS_FLT_INSTANCE_ALTITUDE_COLLISION` when
-/// two registrations on the machine hold the same value — so it is one above
+/// two registrations on the machine hold the same value â€” so it is one above
 /// [`OB_ALTITUDE`]'s rather than equal to it, on the same reasoning that made
 /// that one 321001 rather than 321000. Still inside the `FSFilter Anti-Virus`
 /// band, and still a documented value rather than a header one.
@@ -3429,7 +3453,7 @@ unsafe fn protect_handle(
 enum Verdict {
     /// Let the operation continue.
     Allow,
-    /// Complete it with a failure status — `STATUS_INSUFFICIENT_RESOURCES` for
+    /// Complete it with a failure status â€” `STATUS_INSUFFICIENT_RESOURCES` for
     /// a section, `STATUS_ACCESS_DENIED` for a write. See [`refuse`].
     Block,
     /// The operation could not be turned into a well-formed question. Allowed,
@@ -3452,8 +3476,8 @@ enum Verdict {
 /// Resolve the path, consult the exclusions, ask the service, apply the answer.
 ///
 /// The only caller is [`section_pre_operation`], and the subject it sends is
-/// [`SubjectKind::Image`] for that reason. There used to be a second caller —
-/// the create gate, sending [`SubjectKind::Process`] — and the argument that
+/// [`SubjectKind::Image`] for that reason. There used to be a second caller â€”
+/// the create gate, sending [`SubjectKind::Process`] â€” and the argument that
 /// removed it is in that callback's documentation. The subject is written here
 /// rather than passed in because a gate that cannot refuse has no business
 /// naming itself to the service as something that can, and because a parameter
@@ -3521,7 +3545,7 @@ unsafe fn decide(data: *mut FltCallbackData) -> Verdict {
         // An allow is the freshest word this driver has about the file, so it
         // clears any refusal still standing for it. Without this line a refused
         // path whose file was then re-uploaded, restored or re-allowed would
-        // keep vetoing creations until the window expired — the one way the
+        // keep vetoing creations until the window expired â€” the one way the
         // creation veto could stop something the gate had just said yes to.
         REFUSALS.forget(path);
         bump(C_ALLOWED);
@@ -3534,7 +3558,7 @@ unsafe fn decide(data: *mut FltCallbackData) -> Verdict {
         REFUSALS.remember(path, interrupt_time_100ns());
         // The only remaining way to refuse, and therefore the only counter a
         // refusal moves. `blocked_executions` is the field beside it and is
-        // always zero — see its own documentation in the protocol.
+        // always zero â€” see its own documentation in the protocol.
         bump(C_IMAGES_BLOCKED);
         Verdict::Block
     }
@@ -3548,7 +3572,7 @@ unsafe fn decide(data: *mut FltCallbackData) -> Verdict {
 /// `FltSendMessage` that can wait five seconds: the filter manager's
 /// name-information record is pool, and holding one across a blocking wait on
 /// every program launch is pool a busy machine cannot get back. Nothing below
-/// the copy needs it — the path lives in `dos` — so it goes back as soon as the
+/// the copy needs it â€” the path lives in `dos` â€” so it goes back as soon as the
 /// copy is made, and there is no early return between the call and the release
 /// for it to leak on.
 ///
@@ -3741,7 +3765,7 @@ unsafe fn named(data: *mut FltCallbackData, dos: &mut [u16; MAX_PATH_UNITS]) -> 
 /// **The subject is always [`SubjectKind::Image`]**, because [`decide`] is the
 /// only caller and [`section_pre_operation`] is its only caller. The service
 /// reads this field to decide which gate asked, and which gate asked is what
-/// decides whether a refusal is possible at all — see that field's own
+/// decides whether a refusal is possible at all â€” see that field's own
 /// documentation in `av_service::filter_port`. Writing it from a constant here
 /// rather than taking it as a parameter means there is no call site that could
 /// name a gate it is not.
@@ -3817,8 +3841,8 @@ fn ask_service(path: &[u16]) -> bool {
 
     let mut reply = DecisionReplyMessage::new(0, Decision::Allow);
     // A *capacity*, and a capacity for the payload. The filter manager consumes
-    // the reply header itself — its `status` is this call's return value and its
-    // `message_id` is the correlation — and copies only what follows it into
+    // the reply header itself â€” its `status` is this call's return value and its
+    // `message_id` is the correlation â€” and copies only what follows it into
     // the buffer below, returning that smaller size. Passing the whole
     // structure's size here is what made every answer look truncated: the reply
     // length came back as 32 against an expectation of 48, and this function's
@@ -3911,14 +3935,14 @@ const MAX_PENDING_EVENTS: usize = 1024;
 /// How many driver-state reports may be waiting, which is a different question.
 ///
 /// Separate from [`MAX_PENDING_EVENTS`], and the reason is the failure the two
-/// counters have: a busy machine — a build, an unpacking archive — can fill a
+/// counters have: a busy machine â€” a build, an unpacking archive â€” can fill a
 /// thousand write slots legitimately, and a state report that had to compete
 /// for one of them would be dropped by exactly the machine that has the most
 /// processes starting.
 ///
 /// Eight rather than four since 2026-10-09, because a connection reports
-/// **three** registrations rather than one — the process notification, the
-/// object callbacks and the registry callback — so four was a single
+/// **three** registrations rather than one â€” the process notification, the
+/// object callbacks and the registry callback â€” so four was a single
 /// connection's worth and had silently become a cap on how much of one report a
 /// reconnect could keep. The number is still a bound on reconnects rather than
 /// on machines: a report is queued once per registration per connection, and a
@@ -3976,7 +4000,7 @@ const MAX_PENDING_WRITE_EVENTS: usize = 32;
 /// The same size as [`MAX_PENDING_FILE_EVENTS`], and the cap matters more here:
 /// a registry callback sees every write to `HKCU\Software`, and a process
 /// looping on `RegSetValueEx` would otherwise queue a block per write. Sixty-four
-/// blocks of about 2 KiB is 128 KiB, and what is over the cap is dropped — the
+/// blocks of about 2 KiB is 128 KiB, and what is over the cap is dropped â€” the
 /// same trade the file callbacks make, and the reason a consumer reads a burst
 /// from what arrived rather than waiting for the tail.
 const MAX_PENDING_REGISTRY_EVENTS: usize = 64;
@@ -3990,7 +4014,7 @@ const MAX_PENDING_REGISTRY_EVENTS: usize = 64;
 /// `FilterConnectCommunicationPort` returning and its first `FilterGetMessage`:
 /// a window in which the client port is live and **no receive is outstanding**.
 /// A send with a zero timeout in that window is the one case where this driver's
-/// own rule — "a timeout of zero returns immediately" — can cost a message that
+/// own rule â€” "a timeout of zero returns immediately" â€” can cost a message that
 /// has no second copy. The two are the process-notification status and the
 /// object-callback status, which are the facts `wenle service status` exists to
 /// report, and their absence is indistinguishable from a driver that registered
@@ -4002,7 +4026,7 @@ const MAX_PENDING_REGISTRY_EVENTS: usize = 64;
 /// next `FilterGetMessage` or *dropped* is not something this workspace can
 /// answer: `fltKernel.h` 4642 declares `FltSendMessage` with no documentation of
 /// `Timeout` beyond its type, and no measurement of this driver exists that tells
-/// the two apart. So this is not written as "the reports are being dropped" —
+/// the two apart. So this is not written as "the reports are being dropped" â€”
 /// that would be a claim without evidence. It is written as the value that is
 /// correct under **either** reading: if the message is queued, a bounded wait
 /// changes nothing; if it is dropped, the wait is the difference between the
@@ -4017,7 +4041,7 @@ const MAX_PENDING_REGISTRY_EVENTS: usize = 64;
 /// **What a positive value here would be**: `Timeout` is an absolute time in
 /// 100-nanosecond units since 1601 when positive, so `+2s` is a date in 1601 and
 /// the wait would expire before it began. That is a mistake this file has made
-/// once and recorded — [`DecisionPolicy::relative_timeout_100ns`], where the sign
+/// once and recorded â€” [`DecisionPolicy::relative_timeout_100ns`], where the sign
 /// is part of the type's contract rather than a caller's habit.
 const STATE_REPORT_TIMEOUT_100NS: i64 = -20_000_000;
 
@@ -4031,7 +4055,7 @@ const STATE_REPORT_TIMEOUT_100NS: i64 = -20_000_000;
 /// tight loop, forty delete events queued (the service's log showed consecutive
 /// sequence numbers with exactly one consumed per key that never arrived), and
 /// thirteen received. The twenty-seven others were not dropped before the queue
-/// and not refused by the service — they were sent into the microseconds the
+/// and not refused by the service â€” they were sent into the microseconds the
 /// receive thread spends between one `FilterGetMessage` returning and the next
 /// one being issued, and a send that does not wait fails into that gap. The same
 /// forty keys deleted 150 ms apart arrive forty for forty, which is what made the
@@ -4103,8 +4127,8 @@ fn pending_counter(action: EventAction) -> &'static AtomicUsize {
 /// rather than on the path that saw the event is part of what deferring buys.
 ///
 /// `repr(C)` since 2026-10-09, when [`PendingProcessEvent`] began holding one of
-/// these as its first member. It never crosses into C — the filter manager
-/// holds the pointer and hands it back without reading through it — but the
+/// these as its first member. It never crosses into C â€” the filter manager
+/// holds the pointer and hands it back without reading through it â€” but the
 /// nesting is a layout obligation, and `repr(Rust)` is free to reorder.
 #[repr(C)]
 struct PendingEvent {
@@ -4156,8 +4180,8 @@ struct PendingProcessEvent {
 /// `#[repr(C)]` for the same reason [`PendingProcessEvent`] has it: the worker
 /// is handed a pointer to the header and reads through it.
 ///
-/// A registry notification reuses this structure — see [`defer_registry_event`]
-/// — because its block is the same shape: a header and one path. Two structures
+/// A registry notification reuses this structure â€” see [`defer_registry_event`]
+/// â€” because its block is the same shape: a header and one path. Two structures
 /// that must stay byte-identical are two structures that will not.
 #[repr(C)]
 struct PendingFileEvent {
@@ -4458,8 +4482,8 @@ fn defer_file_event(action: EventAction, process_id: u32, detail: u32, path: &[u
 
 /// Hand a registry notification to a worker thread, which will send it.
 ///
-/// Deferred for the same reason the file events are — `FltSendMessage` is
-/// `_IRQL_requires_max_(APC_LEVEL)` — and for one more: the path is built in the
+/// Deferred for the same reason the file events are â€” `FltSendMessage` is
+/// `_IRQL_requires_max_(APC_LEVEL)` â€” and for one more: the path is built in the
 /// callback out of a string `CmCallbackGetKeyObjectIDEx` allocated, which is
 /// released before the callback returns. Nothing of it can be left for later.
 ///
@@ -4468,8 +4492,8 @@ fn defer_file_event(action: EventAction, process_id: u32, detail: u32, path: &[u
 /// widening the shared structure would have charged every file event a
 /// kilobyte of non-paged pool for a buffer it would leave zero.
 ///
-/// `detail` is one of the `EventAction::REGISTRY_*` codes — what kind of change
-/// this is — because a registry event's path alone does not say whether a key
+/// `detail` is one of the `EventAction::REGISTRY_*` codes â€” what kind of change
+/// this is â€” because a registry event's path alone does not say whether a key
 /// was created, a value written, or a key deleted.
 ///
 /// `value` is the data of a value that is being set, and it is **copied here**
@@ -4566,7 +4590,7 @@ fn defer_registry_event(
 /// the reason is stronger here: this runs inside the filter manager's connect
 /// callback, and a send from there would be aimed at a client that has not yet
 /// issued its first receive. A worker thread runs after the connect has
-/// returned, when the client is asking — and it is given a bounded wait rather
+/// returned, when the client is asking â€” and it is given a bounded wait rather
 /// than none, because "asking" is not guaranteed to have happened yet either:
 /// see [`STATE_REPORT_TIMEOUT_100NS`].
 ///
@@ -4581,7 +4605,7 @@ fn defer_registry_event(
 /// [`SubjectKind::Protection`] is `ObRegisterCallbacks`, and
 /// [`SubjectKind::Registry`] is `CmRegisterCallbackEx`. They are three different
 /// facts about the machine and a service that could not tell them apart would
-/// have to guess which one had failed — which is the whole reason the report
+/// have to guess which one had failed â€” which is the whole reason the report
 /// exists.
 fn defer_driver_state_event(status: i32, subject: SubjectKind) {
     if !flt::may_defer_for_the_service() {
@@ -4650,7 +4674,7 @@ fn defer_driver_state_event(status: i32, subject: SubjectKind) {
 /// the fields it reads are the same four. The counter to release is derived
 /// from the block's own action by [`pending_counter`] rather than passed in,
 /// because the work item carries one context pointer and a counter index would
-/// have to live in the block — a second copy of a fact it already holds.
+/// have to live in the block â€” a second copy of a fact it already holds.
 ///
 /// # Safety
 ///
@@ -4859,15 +4883,15 @@ extern "system" fn registry_event_worker(
 /// holds `C:\Windows`, `C:\Program Files`, `C:\Program Files (x86)` and the
 /// product's own data directory. The reason it holds them is that a service
 /// which has stopped answering must not be able to stop the machine from
-/// starting — a reason about a **decision**, and this path makes none. A
+/// starting â€” a reason about a **decision**, and this path makes none. A
 /// `ProcessStarted` report is queued on a work item and sent; the driver waits
 /// for no answer and there is no verdict it could refuse. Reusing the table here
 /// bought no safety and cost the feature it was meant to serve.
 ///
 /// What it cost, measured on 2026-10-10 against the deployed build:
 /// `matches_prefix` compares the *whole* path against each entry, so every
-/// process whose image is under one of those three directories — which is
-/// System32 and nearly every installed program — was never reported at all. The
+/// process whose image is under one of those three directories â€” which is
+/// System32 and nearly every installed program â€” was never reported at all. The
 /// machine that produced this correction ran for half an hour, and the worker's
 /// own tally read `0 start(s): 0 examined`: the exact shape of a watcher that is
 /// not working, produced by one that was.
@@ -4875,7 +4899,7 @@ extern "system" fn registry_event_worker(
 /// What the user does not want examined is a question the service already
 /// answers, in `av_service::process_watch`, against the allow list that can be
 /// edited (`skipped_allowed`) and against its own process tree
-/// (`skipped_own`) — rather than against a constant compiled into the driver,
+/// (`skipped_own`) â€” rather than against a constant compiled into the driver,
 /// which is the copy that cannot be corrected by a user who disagrees with it.
 fn send_process_event(
     sequence: u64,
@@ -4887,8 +4911,8 @@ fn send_process_event(
 ) {
     // SAFETY: this is a worker thread at `PASSIVE_LEVEL`; `send_event`'s own
     // documentation is the precondition, and it states it there. `send_event`
-    // builds a 3168-byte `EventMessage` in its own frame — 2128 until the
-    // registry value buffer was added on 2026-10-19 — which the write path has
+    // builds a 3168-byte `EventMessage` in its own frame â€” 2128 until the
+    // registry value buffer was added on 2026-10-19 â€” which the write path has
     // been doing on this same kind of thread since 10-01, and which still fits
     // a worker thread's 12 KiB stack.
     unsafe {
@@ -4963,7 +4987,7 @@ const _: () = assert!(core::mem::size_of::<DecisionRequestMessage>() >= PortMess
 const _: () = assert!(core::mem::size_of::<EventMessage>() >= PortMessageHeader::SIZE);
 
 /// Send one event upward, waiting [`ORDINARY_EVENT_TIMEOUT_100NS`] for the
-/// service to be reading — except a state report, which waits
+/// service to be reading â€” except a state report, which waits
 /// [`STATE_REPORT_TIMEOUT_100NS`], and a write notification, which does not
 /// wait at all.
 ///
@@ -4977,7 +5001,7 @@ const _: () = assert!(core::mem::size_of::<EventMessage>() >= PortMessageHeader:
 ///
 /// `value` is empty for every event but a registry value write. It is
 /// **truncated** rather than refused when it does not fit, and
-/// `value_truncated` says so — the opposite rule, for the reason
+/// `value_truncated` says so â€” the opposite rule, for the reason
 /// `EVENT_VALUE_TRUNCATED` gives: a value is evidence rather than identity.
 ///
 /// # Safety
@@ -5272,9 +5296,9 @@ extern "system" fn port_connect(
     // Until 2026-10-09 nothing carried this and nothing could: the driver has
     // no control device for the service to ask through, and a registration
     // failure is otherwise invisible from user mode. The result was that a
-    // machine whose process notifications never registered — which
+    // machine whose process notifications never registered â€” which
     // `PsSetCreateProcessNotifyRoutineEx` can refuse, and which needs the image
-    // to carry `IMAGE_DLLCHARACTERISTICS_FORCE_INTEGRITY` — looked exactly like
+    // to carry `IMAGE_DLLCHARACTERISTICS_FORCE_INTEGRITY` â€” looked exactly like
     // a machine on which no program had started; and a machine whose object
     // callbacks were refused, which `ObRegisterCallbacks` does when another
     // driver holds the altitude, looked like a machine where nothing had tried
@@ -5339,8 +5363,8 @@ extern "system" fn port_disconnect(connection_context: *mut c_void) {
 ///
 /// This is not the reply path: a reply to a request this driver is waiting on
 /// arrives as the return of `FltSendMessage`, on the thread that is waiting.
-/// What arrives here is a **configuration message** — the one kind that travels
-/// user mode to driver — and the answer goes back two ways, deliberately:
+/// What arrives here is a **configuration message** â€” the one kind that travels
+/// user mode to driver â€” and the answer goes back two ways, deliberately:
 ///
 /// * the four-byte `NTSTATUS` written through `output_buffer`, which is the
 ///   answer a caller should read, and
@@ -5355,8 +5379,8 @@ extern "system" fn port_disconnect(connection_context: *mut c_void) {
 /// makes the refusal readable in a test rather than inferred.
 ///
 /// The callback still does no waiting and allocates nothing: one unaligned copy
-/// off the caller's buffer into a stack local, the gate decision — which is
-/// `av-driver-proto`'s `gate_update`, tested in user mode — and two atomic
+/// off the caller's buffer into a stack local, the gate decision â€” which is
+/// `av-driver-proto`'s `gate_update`, tested in user mode â€” and two atomic
 /// stores.
 extern "system" fn port_message(
     _port_cookie: *mut c_void,
@@ -5404,7 +5428,7 @@ extern "system" fn port_message(
 /// Apply a configuration message, answering the `NTSTATUS` it earned.
 ///
 /// Separated from [`port_message`] so that the one part of this that is a
-/// decision is readable on its own — it is the driver's half of what
+/// decision is readable on its own â€” it is the driver's half of what
 /// `av-driver-proto::protect::gate_update` decides, and the half that cannot be
 /// tested is exactly the two atomic stores and the buffer copy below.
 ///
@@ -5696,3 +5720,5 @@ const _: () = {
     // which is a different question and the wrong one here.
     assert!(USER_MODE == 1);
 };
+
+
