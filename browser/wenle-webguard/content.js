@@ -65,10 +65,19 @@
       .map((script) => script.src || '')
       .filter(Boolean)
       .slice(0, 100);
-    const downloadUrls = Array.from(document.querySelectorAll('a[href]'))
-      .map((anchor) => anchor.href)
-      .filter(executableLink)
-      .slice(0, 20);
+    const refresh = metaRefresh();
+    // A normal search result is often an <a href="...exe">. That is a link a
+    // user can choose, not a drive-by. Only an automatic navigation to an
+    // executable counts: a hidden frame, or a meta refresh.
+    const downloadUrls = [];
+    for (const frame of frames) {
+      if (hidden(frame) && executableLink(frame.src || '')) {
+        downloadUrls.push(frame.src);
+      }
+    }
+    if (refresh && executableLink(refresh)) {
+      downloadUrls.push(refresh);
+    }
     const allUrls = [...resources, ...frameSrcs, ...scriptSrcs, ...downloadUrls];
     const rawIps = allUrls.filter((url) => {
       try {
@@ -91,7 +100,7 @@
       iframes: frames.map((frame) => ({ src: frame.src || '', hidden: hidden(frame) })),
       resources,
       downloads: downloadUrls,
-      meta_refresh: metaRefresh(),
+      meta_refresh: refresh,
       // window.open cannot be observed retroactively; the inline source is a
       // useful conservative signal, not an execution count.
       popup_count: countMatches(lower, /window\.open\s*\(/g),
