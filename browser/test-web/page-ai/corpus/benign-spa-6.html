@@ -1,0 +1,8 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><title>Benign SPA 6</title></head>
+<body><h1>Benign SPA 6</h1><div id="root"></div>
+            <script>
+              const chunks = Array.from({length: 16}).map((_, i) => 'chunk-' + i);
+              document.getElementById('root').textContent = chunks.join(',');
+              window.addEventListener('load', () => document.title = 'Benign SPA 6');
+            </script></body></html>

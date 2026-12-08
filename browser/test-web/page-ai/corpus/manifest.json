@@ -1,0 +1,562 @@
+[
+  {
+    "path": "benign-article-1.html",
+    "label": 0,
+    "family": "benign-article"
+  },
+  {
+    "path": "benign-article-2.html",
+    "label": 0,
+    "family": "benign-article"
+  },
+  {
+    "path": "benign-article-3.html",
+    "label": 0,
+    "family": "benign-article"
+  },
+  {
+    "path": "benign-article-4.html",
+    "label": 0,
+    "family": "benign-article"
+  },
+  {
+    "path": "benign-article-5.html",
+    "label": 0,
+    "family": "benign-article"
+  },
+  {
+    "path": "benign-article-6.html",
+    "label": 0,
+    "family": "benign-article"
+  },
+  {
+    "path": "benign-article-7.html",
+    "label": 0,
+    "family": "benign-article"
+  },
+  {
+    "path": "benign-article-8.html",
+    "label": 0,
+    "family": "benign-article"
+  },
+  {
+    "path": "benign-docs-1.html",
+    "label": 0,
+    "family": "benign-docs"
+  },
+  {
+    "path": "benign-docs-2.html",
+    "label": 0,
+    "family": "benign-docs"
+  },
+  {
+    "path": "benign-docs-3.html",
+    "label": 0,
+    "family": "benign-docs"
+  },
+  {
+    "path": "benign-docs-4.html",
+    "label": 0,
+    "family": "benign-docs"
+  },
+  {
+    "path": "benign-docs-5.html",
+    "label": 0,
+    "family": "benign-docs"
+  },
+  {
+    "path": "benign-docs-6.html",
+    "label": 0,
+    "family": "benign-docs"
+  },
+  {
+    "path": "benign-docs-7.html",
+    "label": 0,
+    "family": "benign-docs"
+  },
+  {
+    "path": "benign-docs-8.html",
+    "label": 0,
+    "family": "benign-docs"
+  },
+  {
+    "path": "benign-app-1.html",
+    "label": 0,
+    "family": "benign-app"
+  },
+  {
+    "path": "benign-app-2.html",
+    "label": 0,
+    "family": "benign-app"
+  },
+  {
+    "path": "benign-app-3.html",
+    "label": 0,
+    "family": "benign-app"
+  },
+  {
+    "path": "benign-app-4.html",
+    "label": 0,
+    "family": "benign-app"
+  },
+  {
+    "path": "benign-app-5.html",
+    "label": 0,
+    "family": "benign-app"
+  },
+  {
+    "path": "benign-app-6.html",
+    "label": 0,
+    "family": "benign-app"
+  },
+  {
+    "path": "benign-app-7.html",
+    "label": 0,
+    "family": "benign-app"
+  },
+  {
+    "path": "benign-app-8.html",
+    "label": 0,
+    "family": "benign-app"
+  },
+  {
+    "path": "benign-analytics-1.html",
+    "label": 0,
+    "family": "benign-analytics"
+  },
+  {
+    "path": "benign-analytics-2.html",
+    "label": 0,
+    "family": "benign-analytics"
+  },
+  {
+    "path": "benign-analytics-3.html",
+    "label": 0,
+    "family": "benign-analytics"
+  },
+  {
+    "path": "benign-analytics-4.html",
+    "label": 0,
+    "family": "benign-analytics"
+  },
+  {
+    "path": "benign-analytics-5.html",
+    "label": 0,
+    "family": "benign-analytics"
+  },
+  {
+    "path": "benign-analytics-6.html",
+    "label": 0,
+    "family": "benign-analytics"
+  },
+  {
+    "path": "benign-analytics-7.html",
+    "label": 0,
+    "family": "benign-analytics"
+  },
+  {
+    "path": "benign-analytics-8.html",
+    "label": 0,
+    "family": "benign-analytics"
+  },
+  {
+    "path": "benign-download-1.html",
+    "label": 0,
+    "family": "benign-download"
+  },
+  {
+    "path": "benign-download-2.html",
+    "label": 0,
+    "family": "benign-download"
+  },
+  {
+    "path": "benign-download-3.html",
+    "label": 0,
+    "family": "benign-download"
+  },
+  {
+    "path": "benign-download-4.html",
+    "label": 0,
+    "family": "benign-download"
+  },
+  {
+    "path": "benign-download-5.html",
+    "label": 0,
+    "family": "benign-download"
+  },
+  {
+    "path": "benign-download-6.html",
+    "label": 0,
+    "family": "benign-download"
+  },
+  {
+    "path": "benign-download-7.html",
+    "label": 0,
+    "family": "benign-download"
+  },
+  {
+    "path": "benign-download-8.html",
+    "label": 0,
+    "family": "benign-download"
+  },
+  {
+    "path": "benign-spa-1.html",
+    "label": 0,
+    "family": "benign-spa"
+  },
+  {
+    "path": "benign-spa-2.html",
+    "label": 0,
+    "family": "benign-spa"
+  },
+  {
+    "path": "benign-spa-3.html",
+    "label": 0,
+    "family": "benign-spa"
+  },
+  {
+    "path": "benign-spa-4.html",
+    "label": 0,
+    "family": "benign-spa"
+  },
+  {
+    "path": "benign-spa-5.html",
+    "label": 0,
+    "family": "benign-spa"
+  },
+  {
+    "path": "benign-spa-6.html",
+    "label": 0,
+    "family": "benign-spa"
+  },
+  {
+    "path": "benign-spa-7.html",
+    "label": 0,
+    "family": "benign-spa"
+  },
+  {
+    "path": "benign-spa-8.html",
+    "label": 0,
+    "family": "benign-spa"
+  },
+  {
+    "path": "malicious-miner-1.html",
+    "label": 1,
+    "family": "malicious-miner"
+  },
+  {
+    "path": "malicious-miner-2.html",
+    "label": 1,
+    "family": "malicious-miner"
+  },
+  {
+    "path": "malicious-miner-3.html",
+    "label": 1,
+    "family": "malicious-miner"
+  },
+  {
+    "path": "malicious-miner-4.html",
+    "label": 1,
+    "family": "malicious-miner"
+  },
+  {
+    "path": "malicious-miner-5.html",
+    "label": 1,
+    "family": "malicious-miner"
+  },
+  {
+    "path": "malicious-miner-6.html",
+    "label": 1,
+    "family": "malicious-miner"
+  },
+  {
+    "path": "malicious-miner-7.html",
+    "label": 1,
+    "family": "malicious-miner"
+  },
+  {
+    "path": "malicious-miner-8.html",
+    "label": 1,
+    "family": "malicious-miner"
+  },
+  {
+    "path": "malicious-miner-host-1.html",
+    "label": 1,
+    "family": "malicious-miner-host"
+  },
+  {
+    "path": "malicious-miner-host-2.html",
+    "label": 1,
+    "family": "malicious-miner-host"
+  },
+  {
+    "path": "malicious-miner-host-3.html",
+    "label": 1,
+    "family": "malicious-miner-host"
+  },
+  {
+    "path": "malicious-miner-host-4.html",
+    "label": 1,
+    "family": "malicious-miner-host"
+  },
+  {
+    "path": "malicious-miner-host-5.html",
+    "label": 1,
+    "family": "malicious-miner-host"
+  },
+  {
+    "path": "malicious-miner-host-6.html",
+    "label": 1,
+    "family": "malicious-miner-host"
+  },
+  {
+    "path": "malicious-miner-host-7.html",
+    "label": 1,
+    "family": "malicious-miner-host"
+  },
+  {
+    "path": "malicious-miner-host-8.html",
+    "label": 1,
+    "family": "malicious-miner-host"
+  },
+  {
+    "path": "malicious-auto-hidden-1.html",
+    "label": 1,
+    "family": "malicious-auto-hidden"
+  },
+  {
+    "path": "malicious-auto-hidden-2.html",
+    "label": 1,
+    "family": "malicious-auto-hidden"
+  },
+  {
+    "path": "malicious-auto-hidden-3.html",
+    "label": 1,
+    "family": "malicious-auto-hidden"
+  },
+  {
+    "path": "malicious-auto-hidden-4.html",
+    "label": 1,
+    "family": "malicious-auto-hidden"
+  },
+  {
+    "path": "malicious-auto-hidden-5.html",
+    "label": 1,
+    "family": "malicious-auto-hidden"
+  },
+  {
+    "path": "malicious-auto-hidden-6.html",
+    "label": 1,
+    "family": "malicious-auto-hidden"
+  },
+  {
+    "path": "malicious-auto-hidden-7.html",
+    "label": 1,
+    "family": "malicious-auto-hidden"
+  },
+  {
+    "path": "malicious-auto-hidden-8.html",
+    "label": 1,
+    "family": "malicious-auto-hidden"
+  },
+  {
+    "path": "malicious-auto-meta-1.html",
+    "label": 1,
+    "family": "malicious-auto-meta"
+  },
+  {
+    "path": "malicious-auto-meta-2.html",
+    "label": 1,
+    "family": "malicious-auto-meta"
+  },
+  {
+    "path": "malicious-auto-meta-3.html",
+    "label": 1,
+    "family": "malicious-auto-meta"
+  },
+  {
+    "path": "malicious-auto-meta-4.html",
+    "label": 1,
+    "family": "malicious-auto-meta"
+  },
+  {
+    "path": "malicious-auto-meta-5.html",
+    "label": 1,
+    "family": "malicious-auto-meta"
+  },
+  {
+    "path": "malicious-auto-meta-6.html",
+    "label": 1,
+    "family": "malicious-auto-meta"
+  },
+  {
+    "path": "malicious-auto-meta-7.html",
+    "label": 1,
+    "family": "malicious-auto-meta"
+  },
+  {
+    "path": "malicious-auto-meta-8.html",
+    "label": 1,
+    "family": "malicious-auto-meta"
+  },
+  {
+    "path": "malicious-hidden-raw-1.html",
+    "label": 1,
+    "family": "malicious-hidden-raw"
+  },
+  {
+    "path": "malicious-hidden-raw-2.html",
+    "label": 1,
+    "family": "malicious-hidden-raw"
+  },
+  {
+    "path": "malicious-hidden-raw-3.html",
+    "label": 1,
+    "family": "malicious-hidden-raw"
+  },
+  {
+    "path": "malicious-hidden-raw-4.html",
+    "label": 1,
+    "family": "malicious-hidden-raw"
+  },
+  {
+    "path": "malicious-hidden-raw-5.html",
+    "label": 1,
+    "family": "malicious-hidden-raw"
+  },
+  {
+    "path": "malicious-hidden-raw-6.html",
+    "label": 1,
+    "family": "malicious-hidden-raw"
+  },
+  {
+    "path": "malicious-hidden-raw-7.html",
+    "label": 1,
+    "family": "malicious-hidden-raw"
+  },
+  {
+    "path": "malicious-hidden-raw-8.html",
+    "label": 1,
+    "family": "malicious-hidden-raw"
+  },
+  {
+    "path": "malicious-mixed-1.html",
+    "label": 1,
+    "family": "malicious-mixed"
+  },
+  {
+    "path": "malicious-mixed-2.html",
+    "label": 1,
+    "family": "malicious-mixed"
+  },
+  {
+    "path": "malicious-mixed-3.html",
+    "label": 1,
+    "family": "malicious-mixed"
+  },
+  {
+    "path": "malicious-mixed-4.html",
+    "label": 1,
+    "family": "malicious-mixed"
+  },
+  {
+    "path": "malicious-mixed-5.html",
+    "label": 1,
+    "family": "malicious-mixed"
+  },
+  {
+    "path": "malicious-mixed-6.html",
+    "label": 1,
+    "family": "malicious-mixed"
+  },
+  {
+    "path": "malicious-mixed-7.html",
+    "label": 1,
+    "family": "malicious-mixed"
+  },
+  {
+    "path": "malicious-mixed-8.html",
+    "label": 1,
+    "family": "malicious-mixed"
+  },
+  {
+    "path": "malicious-popup-1.html",
+    "label": 1,
+    "family": "malicious-popup"
+  },
+  {
+    "path": "malicious-popup-2.html",
+    "label": 1,
+    "family": "malicious-popup"
+  },
+  {
+    "path": "malicious-popup-3.html",
+    "label": 1,
+    "family": "malicious-popup"
+  },
+  {
+    "path": "malicious-popup-4.html",
+    "label": 1,
+    "family": "malicious-popup"
+  },
+  {
+    "path": "malicious-popup-5.html",
+    "label": 1,
+    "family": "malicious-popup"
+  },
+  {
+    "path": "malicious-popup-6.html",
+    "label": 1,
+    "family": "malicious-popup"
+  },
+  {
+    "path": "malicious-popup-7.html",
+    "label": 1,
+    "family": "malicious-popup"
+  },
+  {
+    "path": "malicious-popup-8.html",
+    "label": 1,
+    "family": "malicious-popup"
+  },
+  {
+    "path": "malicious-eval-hidden-1.html",
+    "label": 1,
+    "family": "malicious-eval-hidden"
+  },
+  {
+    "path": "malicious-eval-hidden-2.html",
+    "label": 1,
+    "family": "malicious-eval-hidden"
+  },
+  {
+    "path": "malicious-eval-hidden-3.html",
+    "label": 1,
+    "family": "malicious-eval-hidden"
+  },
+  {
+    "path": "malicious-eval-hidden-4.html",
+    "label": 1,
+    "family": "malicious-eval-hidden"
+  },
+  {
+    "path": "malicious-eval-hidden-5.html",
+    "label": 1,
+    "family": "malicious-eval-hidden"
+  },
+  {
+    "path": "malicious-eval-hidden-6.html",
+    "label": 1,
+    "family": "malicious-eval-hidden"
+  },
+  {
+    "path": "malicious-eval-hidden-7.html",
+    "label": 1,
+    "family": "malicious-eval-hidden"
+  },
+  {
+    "path": "malicious-eval-hidden-8.html",
+    "label": 1,
+    "family": "malicious-eval-hidden"
+  }
+]

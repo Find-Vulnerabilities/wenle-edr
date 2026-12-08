@@ -27,7 +27,7 @@ auto_download, downloads, popups, redirects, script_score
 `script_score` is the existing `av-scan` script model, unchanged. It is one
 feature of the page model, not the page model itself.
 
-## Leave-one-URL-out result
+## Leave-one-URL-out result (first 19-group prototype)
 
 | Model | Accuracy | Precision | Recall | F1 |
 | --- | ---: | ---: | ---: | ---: |
@@ -35,6 +35,41 @@ feature of the page model, not the page model itself.
 | CART depth 3 | 0.526 | 0.000 | 0.000 | 0.000 |
 
 Confusion matrix for logistic: `tp=1, tn=14, fp=1, fn=3`.
+
+## Larger generated corpus (v2)
+
+`tools/page_corpus.py` generates 112 harmless pages: 48 benign (6 families) and
+64 malicious (8 families), 8 variants each. The browser collected 212 traces;
+after grouping by URL there are 140 groups, 68 malicious.
+
+Grouped random split looks perfect:
+
+```text
+accuracy 1.000, precision 1.000, recall 1.000, FPR 0.000, FNR 0.000
+```
+
+That number is **not** evidence of unknown-threat detection. It trains on
+variants of the same families. The honest test is leave-one-family-out:
+
+```text
+malicious-auto-hidden   8/8
+malicious-auto-meta     8/8
+malicious-hidden-raw    8/8
+malicious-miner         8/8
+malicious-mixed         8/8
+malicious-eval-hidden   0/8
+malicious-miner-host    0/8
+malicious-popup         0/8
+```
+
+Three families are completely missed when their only feature values are absent
+from training. A supervised page model cannot learn a feature that appears only
+in the held-out family. This is the concrete reason the current model is not
+deployable and cannot "guarantee" unknown threats.
+
+The hard rules still catch miner-host, automatic downloads and hidden public
+raw-IP behaviour. `eval-hidden` needs a rule or anomaly signal, and `popup` is
+currently a weak fixture rather than a reliable malicious label.
 
 ## Why this is not a result to deploy
 

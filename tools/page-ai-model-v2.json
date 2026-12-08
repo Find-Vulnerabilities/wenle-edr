@@ -1,0 +1,201 @@
+{
+  "kind": "page-behaviour-corpus-v2",
+  "features": [
+    "scripts",
+    "script_chars_log",
+    "iframes",
+    "hidden_iframes",
+    "hidden_cross_origin",
+    "eval_atob",
+    "document_write_unescape",
+    "raw_public_ip",
+    "crypto_keywords",
+    "miner_runtime",
+    "miner_hosts",
+    "auto_download",
+    "downloads",
+    "popups",
+    "redirects",
+    "script_score"
+  ],
+  "tree": {
+    "leaf": false,
+    "feature": 11,
+    "threshold": 0.5,
+    "left": {
+      "leaf": false,
+      "feature": 8,
+      "threshold": 0.5,
+      "left": {
+        "leaf": false,
+        "feature": 4,
+        "threshold": 0.75,
+        "left": {
+          "leaf": false,
+          "feature": 13,
+          "threshold": 0.5,
+          "left": {
+            "leaf": true,
+            "probability": 0.0,
+            "positive": 0,
+            "count": 63
+          },
+          "right": {
+            "leaf": true,
+            "probability": 1.0,
+            "positive": 8,
+            "count": 8
+          },
+          "probability": 0.11851851851851852,
+          "positive": 8,
+          "count": 71
+        },
+        "right": {
+          "leaf": false,
+          "feature": 0,
+          "threshold": 0.5,
+          "left": {
+            "leaf": true,
+            "probability": 1.0,
+            "positive": 9,
+            "count": 9
+          },
+          "right": {
+            "leaf": true,
+            "probability": 0.4848484848484849,
+            "positive": 8,
+            "count": 17
+          },
+          "probability": 0.6666666666666667,
+          "positive": 17,
+          "count": 26
+        },
+        "probability": 0.2688172043010753,
+        "positive": 25,
+        "count": 97
+      },
+      "right": {
+        "leaf": true,
+        "probability": 1.0,
+        "positive": 17,
+        "count": 17
+      },
+      "probability": 0.3818181818181819,
+      "positive": 42,
+      "count": 114
+    },
+    "right": {
+      "leaf": true,
+      "probability": 1.0,
+      "positive": 26,
+      "count": 26
+    },
+    "probability": 0.5000000000000001,
+    "positive": 68,
+    "count": 140
+  },
+  "groups": 140,
+  "malicious_groups": 68,
+  "normal_groups": 72,
+  "family_holdout_recall": {
+    "local-fixture": {
+      "tp": 4,
+      "tn": 3,
+      "fp": 0,
+      "fn": 0,
+      "accuracy": 1.0,
+      "precision": 1.0,
+      "recall": 1.0,
+      "f1": 1.0
+    },
+    "malicious-auto-hidden": {
+      "tp": 8,
+      "tn": 0,
+      "fp": 0,
+      "fn": 0,
+      "accuracy": 1.0,
+      "precision": 1.0,
+      "recall": 1.0,
+      "f1": 1.0
+    },
+    "malicious-auto-meta": {
+      "tp": 8,
+      "tn": 0,
+      "fp": 0,
+      "fn": 0,
+      "accuracy": 1.0,
+      "precision": 1.0,
+      "recall": 1.0,
+      "f1": 1.0
+    },
+    "malicious-eval-hidden": {
+      "tp": 0,
+      "tn": 0,
+      "fp": 0,
+      "fn": 8,
+      "accuracy": 0.0,
+      "precision": 0.0,
+      "recall": 0.0,
+      "f1": 0.0
+    },
+    "malicious-hidden-raw": {
+      "tp": 8,
+      "tn": 0,
+      "fp": 0,
+      "fn": 0,
+      "accuracy": 1.0,
+      "precision": 1.0,
+      "recall": 1.0,
+      "f1": 1.0
+    },
+    "malicious-miner": {
+      "tp": 8,
+      "tn": 0,
+      "fp": 0,
+      "fn": 0,
+      "accuracy": 1.0,
+      "precision": 1.0,
+      "recall": 1.0,
+      "f1": 1.0
+    },
+    "malicious-miner-host": {
+      "tp": 0,
+      "tn": 0,
+      "fp": 0,
+      "fn": 8,
+      "accuracy": 0.0,
+      "precision": 0.0,
+      "recall": 0.0,
+      "f1": 0.0
+    },
+    "malicious-mixed": {
+      "tp": 8,
+      "tn": 0,
+      "fp": 0,
+      "fn": 0,
+      "accuracy": 1.0,
+      "precision": 1.0,
+      "recall": 1.0,
+      "f1": 1.0
+    },
+    "malicious-popup": {
+      "tp": 0,
+      "tn": 0,
+      "fp": 0,
+      "fn": 8,
+      "accuracy": 0.0,
+      "precision": 0.0,
+      "recall": 0.0,
+      "f1": 0.0
+    }
+  },
+  "grouped_split": {
+    "accuracy": 1.0,
+    "precision": 1.0,
+    "recall": 1.0,
+    "f1": 1.0,
+    "fpr": 0.0,
+    "fnr": 0.0
+  },
+  "note": "Synthetic family corpus; held-out-family and grouped-split metrics validate the pipeline, not real-world accuracy."
+}
