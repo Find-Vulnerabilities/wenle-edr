@@ -480,6 +480,46 @@
     "family": "malicious-mixed"
   },
   {
+    "path": "malicious-mixed-all-1.html",
+    "label": 1,
+    "family": "malicious-mixed-all"
+  },
+  {
+    "path": "malicious-mixed-all-2.html",
+    "label": 1,
+    "family": "malicious-mixed-all"
+  },
+  {
+    "path": "malicious-mixed-all-3.html",
+    "label": 1,
+    "family": "malicious-mixed-all"
+  },
+  {
+    "path": "malicious-mixed-all-4.html",
+    "label": 1,
+    "family": "malicious-mixed-all"
+  },
+  {
+    "path": "malicious-mixed-all-5.html",
+    "label": 1,
+    "family": "malicious-mixed-all"
+  },
+  {
+    "path": "malicious-mixed-all-6.html",
+    "label": 1,
+    "family": "malicious-mixed-all"
+  },
+  {
+    "path": "malicious-mixed-all-7.html",
+    "label": 1,
+    "family": "malicious-mixed-all"
+  },
+  {
+    "path": "malicious-mixed-all-8.html",
+    "label": 1,
+    "family": "malicious-mixed-all"
+  },
+  {
     "path": "malicious-popup-1.html",
     "label": 1,
     "family": "malicious-popup"
