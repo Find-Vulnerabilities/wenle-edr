@@ -123,6 +123,33 @@ A loaded driver cannot be replaced in place. If a release includes a new
 `WenleAvFilter.sys`, unload it at boot before installing the new image, as the
 release notes describe.
 
+## Uninstall
+
+The service is deliberately protected: its service DACL rejects administrator
+STOP/DELETE, and its registry key rejects `Start` writes. Use the product's
+Windows Hello/TPM authorization for the stop, then let a SYSTEM task remove the
+service (the service DACL intentionally refuses administrator DELETE):
+
+```powershell
+# elevated PowerShell; Windows Hello prompt is expected
+.\tools\uninstall-wenle.ps1
+```
+
+The script:
+
+1. calls `wenle auth stop` (Windows Hello/TPM),
+2. runs `wenle service remove` from a temporary SYSTEM scheduled task,
+3. removes the watchdog, shell/startup/notification integrations and driver,
+4. deletes `C:\WenleAV`.
+
+`C:\ProgramData\WenleAV` is kept because it holds quarantine, logs and rules.
+Remove it separately only after deciding what to do with quarantined files.
+
+The registry hardening is applied by `install-wenle.ps1` and can be checked with
+`tools\harden-service-acl.ps1 -TestOnly`. It is not an absolute boundary against
+an offline administrator: the key owner is still Administrators, so ownership
+takeover remains possible. It closes the ordinary regedit `Start=4` path.
+
 ## Optional deep scan
 
 The package includes `wenle-mwemu.exe`. The MWEmu engine is separate and is
