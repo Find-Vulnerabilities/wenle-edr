@@ -7,7 +7,7 @@
 
 use std::io::{self, Read, Write};
 
-use av_web::{assess, decide, AuthorityTrust, PageFeatures};
+use av_web::{assess_with_model, decide, AuthorityTrust, PageAiModel, PageFeatures};
 use serde::Deserialize;
 use serde_json::json;
 
@@ -66,6 +66,8 @@ fn log_assessment(features: &PageFeatures, assessment: &av_web::Assessment) {
         "verdict": assessment.verdict,
         "score": assessment.score,
         "script_score": assessment.script_score,
+        "ai_score": assessment.ai_score,
+        "hard": assessment.hard,
         "reasons": assessment.reasons,
         "counts": {
             "scripts": features.scripts.len(),
@@ -98,6 +100,39 @@ fn log_assessment(features: &PageFeatures, assessment: &av_web::Assessment) {
     {
         use std::io::Write as _;
         let _ = writeln!(file, "{line}");
+    }
+}
+
+fn load_page_ai() -> Option<PageAiModel> {
+    let path = std::env::var_os("WENLE_PAGE_AI_MODEL")
+        .map(std::path::PathBuf::from)
+        .or_else(|| {
+            std::env::var_os("LOCALAPPDATA")
+                .map(std::path::PathBuf::from)
+                .map(|root| root.join(r"WenleAV\WebGuard\page-ai-novelty.json"))
+                .filter(|path| path.exists())
+        })
+        .unwrap_or_else(|| {
+            std::path::PathBuf::from(r"C:\ProgramData\WenleAV\models\page-ai-novelty.json")
+        });
+    let bytes = std::fs::read(&path).ok()?;
+    match serde_json::from_slice::<PageAiModel>(&bytes) {
+        Ok(model) => {
+            eprintln!(
+                "wenle-webbridge: page AI novelty loaded from {} ({} features, {} pairs)",
+                path.display(),
+                model.single_seen.len(),
+                model.pairs.len()
+            );
+            Some(model)
+        }
+        Err(error) => {
+            eprintln!(
+                "wenle-webbridge: page AI model at {} is unreadable: {error}",
+                path.display()
+            );
+            None
+        }
     }
 }
 
@@ -146,6 +181,7 @@ fn verify_download(path: &str) -> serde_json::Value {
 }
 
 fn main() {
+    let page_ai = load_page_ai();
     loop {
         let payload = match read_message() {
             Ok(Some(payload)) => payload,
@@ -164,7 +200,7 @@ fn main() {
             }
             Ok(request) => match request.features {
                 Some(features) => {
-                    let assessment = assess(&features);
+                    let assessment = assess_with_model(&features, page_ai.as_ref());
                     log_assessment(&features, &assessment);
                     let decision = decide(&assessment, request.authority.as_ref());
                     let mut value = serde_json::to_value(&assessment)

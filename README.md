@@ -152,21 +152,28 @@ takeover remains possible. It closes the ordinary regedit `Start=4` path.
 
 ## Optional deep scan
 
-The package includes `wenle-mwemu.exe`. The MWEmu engine is separate and is
-looked up at:
+The package includes `wenle-mwemu.exe`. The worker is looked up, in order, at:
 
+```text
+WENLE_MWEMU_WORKER
+C:\WenleAV\wenle-mwemu.exe
+wenle-mwemu.exe (beside the calling binary)
 ```
-C:\ProgramData\WenleAV\sandbox\mwemu\bin\mwemu.exe
-```
 
-If the engine is not present, static detection still works and deep scan is
-simply unavailable. Enable it in **Settings > Scanning**:
+If the worker or its engine is missing, static detection still works and deep
+scan is simply unavailable.
 
-- `Deep scan manual scans with the CPU emulator`
-- `Deep scan file monitoring with the CPU emulator`
+There is **one user switch**, not two:
 
-Both are off by default. The realtime switch takes effect after the service
-restarts.
+- `Deep scan manual scans with the CPU emulator` — `scanning.deep_scan`,
+  off by default. It applies only to scans started from the GUI.
+
+Realtime file monitoring does **not** have an off switch. The loader forces
+`scanning.monitor_deep_scan = true` even when an older `config.toml` says
+`false`; every PE seen by the realtime watcher is scanned statically and under
+MWEmu, and the two verdicts are combined. This is a product policy, not a user
+preference. Because the user switch is only for manual scans, changing it does
+not require a service restart.
 
 ## Verify
 

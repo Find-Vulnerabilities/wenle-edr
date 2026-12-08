@@ -85,6 +85,95 @@ pub struct PageFeatures {
     pub redirects: u32,
 }
 
+/// Presence-novelty page model exported by `tools/export_page_ai_runtime.py`.
+///
+/// Values are quantized to presence on both sides. The model contains only
+/// benign single/pair combinations, so it has no malicious labels and no
+/// pretrained malicious prior to leak.
+#[derive(Debug, Clone, Deserialize)]
+pub struct PageAiModel {
+    #[serde(default = "default_page_ai_threshold")]
+    pub threshold: f32,
+    /// For each of the 20 features, the presence values seen in benign pages.
+    #[serde(default)]
+    pub single_seen: Vec<Vec<u8>>,
+    #[serde(default)]
+    pub pairs: Vec<PageAiPair>,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+pub struct PageAiPair {
+    pub left: usize,
+    pub right: usize,
+    #[serde(default)]
+    pub seen: Vec<u8>,
+}
+
+fn default_page_ai_threshold() -> f32 {
+    1.0
+}
+
+impl PageAiModel {
+    /// Score one page. A feature value not seen on a benign page contributes
+    /// 1; a pair not seen contributes 0.5. Threshold 1.0 means one very rare
+    /// feature or two rare pairs is enough.
+    pub fn score(&self, features: &PageFeatures, script_score: f32) -> f32 {
+        let values = page_ai_values(features, script_score);
+        let presence: Vec<u8> = values
+            .iter()
+            .map(|value| u8::from(*value > 0.0))
+            .collect();
+        let mut single = 0.0;
+        for (index, value) in presence.iter().enumerate() {
+            if self
+                .single_seen
+                .get(index)
+                .is_some_and(|seen| !seen.contains(value))
+            {
+                single += 1.0;
+            }
+        }
+        let mut pair = 0.0;
+        for item in &self.pairs {
+            if item.left >= presence.len() || item.right >= presence.len() {
+                continue;
+            }
+            let code = presence[item.left] * 2 + presence[item.right];
+            if !item.seen.contains(&code) {
+                pair += 1.0;
+            }
+        }
+        single + 0.5 * pair
+    }
+}
+
+/// The exact 20-value vector used by `tools/page_ai.py::vector`.
+fn page_ai_values(features: &PageFeatures, script_score: f32) -> [f32; 20] {
+    let script_chars = features.scripts.iter().map(String::len).sum::<usize>();
+    [
+        features.scripts.len() as f32,
+        (script_chars as f32 + 1.0).ln(),
+        features.iframes.len() as f32,
+        features.hidden_iframes as f32,
+        features.hidden_cross_origin as f32,
+        features.eval_atob as f32,
+        features.document_write_unescape as f32,
+        features.raw_ip_connections as f32,
+        features.network_raw_ip as f32,
+        features.network_reserved_ip as f32,
+        features.websocket_connections as f32,
+        features.clipboard_reads as f32,
+        features.crypto_mining as f32,
+        f32::from(u8::from(features.miner_runtime)),
+        features.miner_hosts as f32,
+        f32::from(u8::from(features.auto_download)),
+        features.downloads.len() as f32,
+        features.popup_count as f32,
+        features.redirects as f32,
+        script_score,
+    ]
+}
+
 /// One deterministic reason for a score.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct Reason {
@@ -102,6 +191,8 @@ pub struct Assessment {
     pub score: f32,
     pub reasons: Vec<Reason>,
     pub script_score: Option<f32>,
+    #[serde(default)]
+    pub ai_score: Option<f32>,
     /// True when at least one deterministic hard rule fired. Authority trust
     /// must never downgrade this.
     pub hard: bool,
@@ -162,6 +253,16 @@ const WARNING_THRESHOLD: f32 = 0.86;
 /// hard behavioural signal, or several independent weak ones. One string in a
 /// normal site must not produce the interstitial.
 pub fn assess(features: &PageFeatures) -> Assessment {
+    assess_with_model(features, None)
+}
+
+/// Assess with an optional page-novelty model. Existing callers and tests keep
+/// the old behavior by passing `None`; the native host loads the profile and
+/// passes `Some`.
+pub fn assess_with_model(
+    features: &PageFeatures,
+    model: Option<&PageAiModel>,
+) -> Assessment {
     let mut reasons: Vec<Reason> = Vec::new();
     let mut hard = false;
     let mut add = |rule: &str, detail: String, weight: f32| {
@@ -347,16 +448,31 @@ pub fn assess(features: &PageFeatures) -> Assessment {
         }
     }
 
+    let ai_score = model.map(|model| model.score(features, script_score.unwrap_or(0.0)));
+    let ai_malicious = ai_score
+        .zip(model)
+        .is_some_and(|(score, model)| score >= model.threshold);
+    if ai_malicious {
+        add(
+            "WEB-PAGE-AI-NOVELTY",
+            format!(
+                "page AI found an unseen benign feature combination (score {:.2})",
+                ai_score.unwrap_or(0.0)
+            ),
+            0.90,
+        );
+    }
+
     let combined = 1.0
         - reasons
             .iter()
             .map(|reason| 1.0 - reason.weight.clamp(0.0, 1.0))
             .product::<f32>();
     // A high script-model score and a couple of hidden frames are normal on
-    // large first-party sites such as Google Search. The warning band therefore
-    // requires at least one hard behavioural signal; AI alone is supporting
-    // evidence, never the trigger.
-    let malicious = combined >= WARNING_THRESHOLD && hard;
+    // large first-party sites such as Google Search. A hard rule still needs
+    // the score band, while the page AI is allowed to convict on its own; the
+    // authority policy later decides whether that AI-only warning is reported.
+    let malicious = (combined >= WARNING_THRESHOLD && hard) || ai_malicious;
 
     Assessment {
         verdict: if malicious {
@@ -367,6 +483,7 @@ pub fn assess(features: &PageFeatures) -> Assessment {
         score: combined,
         reasons,
         script_score,
+        ai_score,
         hard,
     }
 }
@@ -407,12 +524,42 @@ mod tests {
     }
 
     #[test]
+    fn page_ai_can_convict_without_a_hard_rule() {
+        let mut page = features();
+        page.crypto_mining = 1;
+        let model = PageAiModel {
+            threshold: 1.0,
+            single_seen: vec![vec![0]; 20],
+            pairs: vec![],
+        };
+        let assessment = assess_with_model(&page, Some(&model));
+        assert_eq!(assessment.verdict, "malicious");
+        assert!(!assessment.hard);
+        assert!(assessment.ai_score.is_some_and(|score| score >= 1.0));
+        assert!(assessment
+            .reasons
+            .iter()
+            .any(|reason| reason.rule == "WEB-PAGE-AI-NOVELTY"));
+        assert_eq!(decide(&assessment, None), Decision::Warning);
+
+        let trust = AuthorityTrust {
+            pinned_spki: true,
+            microsoft_root: true,
+            code_signing_eku: true,
+            timestamp_valid: true,
+            revoked: false,
+        };
+        assert_eq!(decide(&assessment, Some(&trust)), Decision::Report);
+    }
+
+    #[test]
     fn authority_downgrades_ai_only_to_report_not_clean() {
         let assessment = Assessment {
             verdict: "malicious".to_string(),
             score: 0.91,
             reasons: vec![],
             script_score: Some(0.99),
+            ai_score: None,
             hard: false,
         };
         let trust = AuthorityTrust {

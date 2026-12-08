@@ -1,0 +1,331 @@
+{
+  "kind": "page-benign-anomaly-v3",
+  "feature_count": 16,
+  "groups": 164,
+  "malicious_groups": 65,
+  "chosen_percentile": 99,
+  "threshold": 0.6666666666666666,
+  "anomaly": {
+    "tp": 41,
+    "tn": 91,
+    "fp": 8,
+    "fn": 24,
+    "accuracy": 0.8048780487804879,
+    "precision": 0.8367346938775511,
+    "recall": 0.6307692307692307,
+    "f1": 0.7192982456140352
+  },
+  "hybrid": {
+    "tp": 65,
+    "tn": 91,
+    "fp": 8,
+    "fn": 0,
+    "accuracy": 0.9512195121951219,
+    "precision": 0.8904109589041096,
+    "recall": 1.0,
+    "f1": 0.9420289855072463
+  },
+  "operating_points": {
+    "95": {
+      "threshold": 0.6666666666666666,
+      "anomaly": {
+        "tp": 41,
+        "tn": 91,
+        "fp": 8,
+        "fn": 24,
+        "accuracy": 0.8048780487804879,
+        "precision": 0.8367346938775511,
+        "recall": 0.6307692307692307,
+        "f1": 0.7192982456140352
+      },
+      "hybrid": {
+        "tp": 65,
+        "tn": 91,
+        "fp": 8,
+        "fn": 0,
+        "accuracy": 0.9512195121951219,
+        "precision": 0.8904109589041096,
+        "recall": 1.0,
+        "f1": 0.9420289855072463
+      },
+      "families": {
+        "benign-analytics": {
+          "n": 8,
+          "anomaly_fpr": 0.0,
+          "hybrid_fpr": 0.0
+        },
+        "benign-app": {
+          "n": 8,
+          "anomaly_fpr": 1.0,
+          "hybrid_fpr": 1.0
+        },
+        "benign-article": {
+          "n": 8,
+          "anomaly_fpr": 0.0,
+          "hybrid_fpr": 0.0
+        },
+        "benign-docs": {
+          "n": 8,
+          "anomaly_fpr": 0.0,
+          "hybrid_fpr": 0.0
+        },
+        "benign-download": {
+          "n": 8,
+          "anomaly_fpr": 0.0,
+          "hybrid_fpr": 0.0
+        },
+        "benign-spa": {
+          "n": 8,
+          "anomaly_fpr": 0.0,
+          "hybrid_fpr": 0.0
+        },
+        "malicious-auto-hidden": {
+          "n": 8,
+          "anomaly_recall": 0.0,
+          "hybrid_recall": 1.0
+        },
+        "malicious-auto-meta": {
+          "n": 8,
+          "anomaly_recall": 0.0,
+          "hybrid_recall": 1.0
+        },
+        "malicious-eval-hidden": {
+          "n": 8,
+          "anomaly_recall": 1.0,
+          "hybrid_recall": 1.0
+        },
+        "malicious-hidden-raw": {
+          "n": 8,
+          "anomaly_recall": 0.0,
+          "hybrid_recall": 1.0
+        },
+        "malicious-miner": {
+          "n": 8,
+          "anomaly_recall": 1.0,
+          "hybrid_recall": 1.0
+        },
+        "malicious-miner-host": {
+          "n": 8,
+          "anomaly_recall": 1.0,
+          "hybrid_recall": 1.0
+        },
+        "malicious-mixed": {
+          "n": 8,
+          "anomaly_recall": 1.0,
+          "hybrid_recall": 1.0
+        },
+        "malicious-popup": {
+          "n": 8,
+          "anomaly_recall": 1.0,
+          "hybrid_recall": 1.0
+        },
+        "normal-site": {
+          "n": 52,
+          "anomaly_recall": 0.019230769230769232,
+          "hybrid_recall": 0.019230769230769232
+        }
+      }
+    },
+    "99": {
+      "threshold": 0.6666666666666666,
+      "anomaly": {
+        "tp": 41,
+        "tn": 91,
+        "fp": 8,
+        "fn": 24,
+        "accuracy": 0.8048780487804879,
+        "precision": 0.8367346938775511,
+        "recall": 0.6307692307692307,
+        "f1": 0.7192982456140352
+      },
+      "hybrid": {
+        "tp": 65,
+        "tn": 91,
+        "fp": 8,
+        "fn": 0,
+        "accuracy": 0.9512195121951219,
+        "precision": 0.8904109589041096,
+        "recall": 1.0,
+        "f1": 0.9420289855072463
+      },
+      "families": {
+        "benign-analytics": {
+          "n": 8,
+          "anomaly_fpr": 0.0,
+          "hybrid_fpr": 0.0
+        },
+        "benign-app": {
+          "n": 8,
+          "anomaly_fpr": 1.0,
+          "hybrid_fpr": 1.0
+        },
+        "benign-article": {
+          "n": 8,
+          "anomaly_fpr": 0.0,
+          "hybrid_fpr": 0.0
+        },
+        "benign-docs": {
+          "n": 8,
+          "anomaly_fpr": 0.0,
+          "hybrid_fpr": 0.0
+        },
+        "benign-download": {
+          "n": 8,
+          "anomaly_fpr": 0.0,
+          "hybrid_fpr": 0.0
+        },
+        "benign-spa": {
+          "n": 8,
+          "anomaly_fpr": 0.0,
+          "hybrid_fpr": 0.0
+        },
+        "malicious-auto-hidden": {
+          "n": 8,
+          "anomaly_recall": 0.0,
+          "hybrid_recall": 1.0
+        },
+        "malicious-auto-meta": {
+          "n": 8,
+          "anomaly_recall": 0.0,
+          "hybrid_recall": 1.0
+        },
+        "malicious-eval-hidden": {
+          "n": 8,
+          "anomaly_recall": 1.0,
+          "hybrid_recall": 1.0
+        },
+        "malicious-hidden-raw": {
+          "n": 8,
+          "anomaly_recall": 0.0,
+          "hybrid_recall": 1.0
+        },
+        "malicious-miner": {
+          "n": 8,
+          "anomaly_recall": 1.0,
+          "hybrid_recall": 1.0
+        },
+        "malicious-miner-host": {
+          "n": 8,
+          "anomaly_recall": 1.0,
+          "hybrid_recall": 1.0
+        },
+        "malicious-mixed": {
+          "n": 8,
+          "anomaly_recall": 1.0,
+          "hybrid_recall": 1.0
+        },
+        "malicious-popup": {
+          "n": 8,
+          "anomaly_recall": 1.0,
+          "hybrid_recall": 1.0
+        },
+        "normal-site": {
+          "n": 52,
+          "anomaly_recall": 0.019230769230769232,
+          "hybrid_recall": 0.019230769230769232
+        }
+      }
+    },
+    "99.5": {
+      "threshold": 0.6666666666666666,
+      "anomaly": {
+        "tp": 41,
+        "tn": 91,
+        "fp": 8,
+        "fn": 24,
+        "accuracy": 0.8048780487804879,
+        "precision": 0.8367346938775511,
+        "recall": 0.6307692307692307,
+        "f1": 0.7192982456140352
+      },
+      "hybrid": {
+        "tp": 65,
+        "tn": 91,
+        "fp": 8,
+        "fn": 0,
+        "accuracy": 0.9512195121951219,
+        "precision": 0.8904109589041096,
+        "recall": 1.0,
+        "f1": 0.9420289855072463
+      },
+      "families": {
+        "benign-analytics": {
+          "n": 8,
+          "anomaly_fpr": 0.0,
+          "hybrid_fpr": 0.0
+        },
+        "benign-app": {
+          "n": 8,
+          "anomaly_fpr": 1.0,
+          "hybrid_fpr": 1.0
+        },
+        "benign-article": {
+          "n": 8,
+          "anomaly_fpr": 0.0,
+          "hybrid_fpr": 0.0
+        },
+        "benign-docs": {
+          "n": 8,
+          "anomaly_fpr": 0.0,
+          "hybrid_fpr": 0.0
+        },
+        "benign-download": {
+          "n": 8,
+          "anomaly_fpr": 0.0,
+          "hybrid_fpr": 0.0
+        },
+        "benign-spa": {
+          "n": 8,
+          "anomaly_fpr": 0.0,
+          "hybrid_fpr": 0.0
+        },
+        "malicious-auto-hidden": {
+          "n": 8,
+          "anomaly_recall": 0.0,
+          "hybrid_recall": 1.0
+        },
+        "malicious-auto-meta": {
+          "n": 8,
+          "anomaly_recall": 0.0,
+          "hybrid_recall": 1.0
+        },
+        "malicious-eval-hidden": {
+          "n": 8,
+          "anomaly_recall": 1.0,
+          "hybrid_recall": 1.0
+        },
+        "malicious-hidden-raw": {
+          "n": 8,
+          "anomaly_recall": 0.0,
+          "hybrid_recall": 1.0
+        },
+        "malicious-miner": {
+          "n": 8,
+          "anomaly_recall": 1.0,
+          "hybrid_recall": 1.0
+        },
+        "malicious-miner-host": {
+          "n": 8,
+          "anomaly_recall": 1.0,
+          "hybrid_recall": 1.0
+        },
+        "malicious-mixed": {
+          "n": 8,
+          "anomaly_recall": 1.0,
+          "hybrid_recall": 1.0
+        },
+        "malicious-popup": {
+          "n": 8,
+          "anomaly_recall": 1.0,
+          "hybrid_recall": 1.0
+        },
+        "normal-site": {
+          "n": 52,
+          "anomaly_recall": 0.019230769230769232,
+          "hybrid_recall": 0.019230769230769232
+        }
+      }
+    }
+  },
+  "note": "Benign-only anomaly on synthetic family corpus; not a real-world guarantee."
+}

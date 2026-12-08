@@ -1,0 +1,13 @@
+<!doctype html>
+<html lang="en">
+<head><meta charset="utf-8"><title>AI-only clipboard fixture</title></head>
+<body>
+<p>AI-only novelty fixture. Clipboard read only; no network, no raw IP,
+no executable download and no miner.</p>
+<script>
+  try {
+    navigator.clipboard.readText().catch(() => {});
+  } catch (error) {}
+</script>
+</body>
+</html>

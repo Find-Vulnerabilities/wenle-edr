@@ -1,6 +1,9 @@
 # Page-behaviour AI prototype
 
-Status: **prototype only; not integrated and not production-calibrated.**
+Status: **v5 presence novelty is integrated into the browser native host as an
+experimental AI-only signal; v1–v4 supervised artifacts remain offline research.
+The corpus is synthetic, so this is not a real-world calibration or a zero-day
+guarantee.**
 
 ## Corpus
 
@@ -81,11 +84,28 @@ Two rule gaps were closed without changing the script model:
   MAIN-world content script. A literal string search is not enough; the
   `popup-live.html` fixture was used to verify the counter and warning.
 
-The browser hook is separate from scoring. The page AI remains a prototype;
-the rules are the safety net for families whose hard feature values never
-appeared in training. The synthetic corpus now covers eight malicious
-behaviour families, but the held-out-family metric for the pure model is still
-the honest number (5/8), not the grouped random split.
+The browser hook is separate from scoring. The v5 profile is now loaded by the
+native host:
+
+```text
+native host
+  -> %LOCALAPPDATA%\WenleAV\WebGuard\page-ai-novelty.json
+  -> PageAiModel (presence/pair novelty)
+  -> WEB-PAGE-AI-NOVELTY
+  -> decide() (hard rules first; certificate may downgrade AI-only to report)
+```
+
+The browser test used `browser/test-web/ai-only.html` (clipboard read, no raw
+network, no hard rule). The bridge logged:
+
+```text
+verdict=malicious ai=1.0 hard=false
+rules=WEB-PAGE-AI-NOVELTY
+```
+
+and the tab became `warning.html?target=...ai-only.html`. Benign corpus pages
+scored `ai=0.0`; the miner-host page scored `ai=20.5` with a hard rule. The
+supervised v1–v4 artifacts remain research and are not loaded by the host.
 
 ## Why this is not a result to deploy
 

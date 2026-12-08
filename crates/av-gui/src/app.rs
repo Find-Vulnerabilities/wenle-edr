@@ -3475,15 +3475,6 @@ impl GuiApp {
              unknown is also run under the optional MWEmu CPU emulator when \
              this window starts a scan.",
         );
-        ui.label(
-            "File monitoring always uses the CPU-emulator union (forced policy; \
-             there is no switch to turn it off).",
-        )
-        .on_hover_text(
-            "Every PE seen by the realtime watcher is scanned statically and \
-             then under MWEmu; the two verdicts are combined. This policy is \
-             applied by the loader even to an older configuration file.",
-        );
         ui.checkbox(
             &mut edited.scanning.heuristics,
             "Run the structural heuristics",

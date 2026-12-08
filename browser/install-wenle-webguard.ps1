@@ -27,6 +27,13 @@ if (-not $BridgeExe -or -not (Test-Path $BridgeExe)) {
 New-Item -ItemType Directory -Force $InstallDir | Out-Null
 $bridge = Join-Path $InstallDir 'wenle-webbridge.exe'
 Copy-Item $BridgeExe $bridge -Force
+
+# The page-novelty profile is data, not code. It is copied beside the native
+# host so the host can load it without needing ProgramData write access.
+$pageAi = Join-Path $here '..\tools\page-ai-novelty-runtime.json'
+if (Test-Path $pageAi) {
+    Copy-Item $pageAi (Join-Path $InstallDir 'page-ai-novelty.json') -Force
+}
 $manifest = Join-Path $InstallDir 'com.wenle.webguard.json'
 $definition = [ordered]@{
     name = 'com.wenle.webguard'
