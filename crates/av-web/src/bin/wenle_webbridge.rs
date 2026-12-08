@@ -13,9 +13,14 @@ use serde_json::json;
 
 #[derive(Debug, Deserialize)]
 struct Request {
-    features: PageFeatures,
+    #[serde(default)]
+    features: Option<PageFeatures>,
     #[serde(default)]
     authority: Option<AuthorityTrust>,
+    #[serde(default, rename = "type")]
+    kind: Option<String>,
+    #[serde(default)]
+    path: Option<String>,
 }
 
 fn read_message() -> io::Result<Option<Vec<u8>>> {
@@ -96,6 +101,50 @@ fn log_assessment(features: &PageFeatures, assessment: &av_web::Assessment) {
     }
 }
 
+fn verify_download(path: &str) -> serde_json::Value {
+    let data = match std::fs::read(path) {
+        Ok(data) => data,
+        Err(error) => return json!({ "trusted": false, "error": error.to_string() }),
+    };
+    let verdict = av_authenticode::verify_bytes(&data);
+    let trusted = verdict.is_trusted();
+    let proof = verdict.proof();
+    let authority = av_web::AuthorityTrust {
+        pinned_spki: false,
+        microsoft_root: proof
+            .and_then(|proof| proof.root.as_deref())
+            .is_some_and(|root| root.to_ascii_lowercase().contains("microsoft root")),
+        code_signing_eku: trusted,
+        timestamp_valid: proof.and_then(|proof| proof.timestamp.as_ref()).is_some(),
+        revoked: false,
+    };
+    let response = json!({
+        "type": "verify_download",
+        "trusted": trusted,
+        "subject": proof.map(|proof| proof.subject.clone()),
+        "thumbprint": proof.map(|proof| proof.thumbprint.clone()),
+        "root": proof.and_then(|proof| proof.root.clone()),
+        "code": format!("{verdict:?}"),
+        "authority": authority,
+    });
+    let line = json!({
+        "path": path,
+        "trusted": trusted,
+        "subject": response.get("subject"),
+        "root": response.get("root"),
+        "code": response.get("code"),
+    });
+    if let Ok(mut file) = std::fs::OpenOptions::new()
+        .create(true)
+        .append(true)
+        .open(r"C:\Users\Public\wenle-webguard\download.log")
+    {
+        use std::io::Write as _;
+        let _ = writeln!(file, "{line}");
+    }
+    response
+}
+
 fn main() {
     loop {
         let payload = match read_message() {
@@ -107,17 +156,26 @@ fn main() {
             }
         };
         let response = match serde_json::from_slice::<Request>(&payload) {
-            Ok(request) => {
-                let assessment = assess(&request.features);
-                log_assessment(&request.features, &assessment);
-                let decision = decide(&assessment, request.authority.as_ref());
-                let mut value = serde_json::to_value(&assessment)
-                    .unwrap_or_else(|error| json!({ "error": error.to_string() }));
-                if let Some(object) = value.as_object_mut() {
-                    object.insert("decision".to_string(), json!(decision));
+            Ok(request) if request.kind.as_deref() == Some("verify_download") => {
+                match request.path.as_deref() {
+                    Some(path) => verify_download(path),
+                    None => json!({ "trusted": false, "error": "missing download path" }),
                 }
-                value
             }
+            Ok(request) => match request.features {
+                Some(features) => {
+                    let assessment = assess(&features);
+                    log_assessment(&features, &assessment);
+                    let decision = decide(&assessment, request.authority.as_ref());
+                    let mut value = serde_json::to_value(&assessment)
+                        .unwrap_or_else(|error| json!({ "error": error.to_string() }));
+                    if let Some(object) = value.as_object_mut() {
+                        object.insert("decision".to_string(), json!(decision));
+                    }
+                    value
+                }
+                None => json!({ "error": "missing features" }),
+            },
             Err(error) => json!({ "error": format!("invalid request: {error}") }),
         };
         if let Err(error) = write_message(&response) {

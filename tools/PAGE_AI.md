@@ -174,11 +174,35 @@ pinned SPKI + Microsoft root + code-signing EKU
 + timestamp valid at signing + not revoked
 ```
 
-The policy itself is implemented and unit-tested. The actual Authenticode
-verification is not yet wired to a browser download path; until it is, the
-browser sends no authority token and the previous warning behavior is
-unchanged. On the current corpus every malicious case has a hard rule, so this
-policy does not reduce their warning recall.
+The policy itself is implemented and unit-tested. The browser download path is
+now wired:
+
+```text
+chrome.downloads.onChanged(complete)
+  -> native host { type: "verify_download", path }
+  -> av_authenticode::verify_bytes
+  -> trusted / signer / root / timestamp recorded
+```
+
+A signed `svchost.exe` fixture was downloaded through Edge; the native host
+returned:
+
+```text
+trusted=true
+subject=/C=US/.../CN=Microsoft Windows Publisher
+root=Microsoft Root Certificate Authority 2010
+timestamp=present
+```
+
+The extension **did not cancel or erase** the download. This is the required
+behavior for a legitimate signed download. Real MEMZ was not downloaded or
+executed.
+
+`pinned_spki` is still false: there is no publisher allowlist yet, so the
+authority token cannot suppress AI-only warnings. The download path only
+records trust; it does not block signed or unsigned downloads. On the current
+corpus every malicious case has a hard rule, so this policy does not reduce
+their warning recall.
 
 ## Current honest operating point
 

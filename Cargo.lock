@@ -911,6 +911,7 @@ dependencies = [
 name = "av-web"
 version = "1.0.0"
 dependencies = [
+ "av-authenticode",
  "av-scan",
  "serde",
  "serde_json",

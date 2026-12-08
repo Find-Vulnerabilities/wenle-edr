@@ -8,6 +8,7 @@ const WARNING_PAGE = 'warning.html';
 let nativePort = null;
 let pending = [];
 const warnedTabs = new Map();
+const trustedDownloads = new Map();
 
 function ensurePort() {
   if (nativePort) return nativePort;
@@ -28,16 +29,20 @@ function ensurePort() {
   return nativePort;
 }
 
-function assess(features) {
+function nativeRequest(payload) {
   return new Promise((resolve) => {
     try {
       const port = ensurePort();
       pending.push({ resolve });
-      port.postMessage({ features });
+      port.postMessage(payload);
     } catch (error) {
       resolve({ error: String(error) });
     }
   });
+}
+
+function assess(features, authority) {
+  return nativeRequest(authority ? { features, authority } : { features });
 }
 
 async function bypassed(url) {
@@ -62,6 +67,28 @@ function warningUrl(tabId, target, score) {
   );
 }
 
+if (chrome.downloads && chrome.downloads.onChanged) {
+  chrome.downloads.onChanged.addListener(async (delta) => {
+    if (!delta.state || delta.state.current !== 'complete') return;
+    try {
+      const [item] = await chrome.downloads.search({ id: delta.id });
+      if (!item || !item.filename) return;
+      const result = await nativeRequest({
+        type: 'verify_download',
+        path: item.filename,
+      });
+      if (result && result.trusted && result.authority) {
+        trustedDownloads.set(item.url, result.authority);
+        if (item.finalUrl) trustedDownloads.set(item.finalUrl, result.authority);
+      }
+      // Deliberately do not cancel or erase here. A trusted signed download is
+      // allowed; an untrusted one is left to the existing file scan path.
+    } catch (error) {
+      console.debug('wenle download verification failed', String(error));
+    }
+  });
+}
+
 chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
   if (!message || typeof message.type !== 'string') return false;
 
@@ -77,7 +104,15 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
         sendResponse({ skipped: true });
         return;
       }
-      const result = await assess(message.features);
+      let authority = null;
+      const downloads = message.features.downloads || [];
+      if (downloads.length > 0) {
+        const tokens = downloads.map((url) => trustedDownloads.get(url));
+        if (tokens.every((token) => token && token.pinned_spki && token.microsoft_root)) {
+          authority = tokens[0];
+        }
+      }
+      const result = await assess(message.features, authority);
       const decision =
         result && result.decision
           ? result.decision

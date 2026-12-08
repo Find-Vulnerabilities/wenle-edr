@@ -9,6 +9,7 @@ authors.workspace = true
 repository.workspace = true
 
 [dependencies]
+av-authenticode = { workspace = true }
 av-scan = { workspace = true }
 serde = { workspace = true }
 serde_json = { workspace = true }
