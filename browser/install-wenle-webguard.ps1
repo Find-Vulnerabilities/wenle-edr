@@ -21,6 +21,7 @@ $id = (Get-Content $idFile -Raw).Trim()
 
 if (-not $BridgeExe) {
     $candidates = @(
+        (Join-Path $here 'wenle-webbridge.exe'),
         (Join-Path $here '..\target\release\wenle-webbridge.exe'),
         (Join-Path $here '..\..\target\release\wenle-webbridge.exe')
     )
