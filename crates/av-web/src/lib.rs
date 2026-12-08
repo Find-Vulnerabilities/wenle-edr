@@ -102,6 +102,58 @@ pub struct Assessment {
     pub score: f32,
     pub reasons: Vec<Reason>,
     pub script_score: Option<f32>,
+    /// True when at least one deterministic hard rule fired. Authority trust
+    /// must never downgrade this.
+    pub hard: bool,
+}
+
+/// What the UI is allowed to do with an assessment.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Decision {
+    Clean,
+    Report,
+    Warning,
+}
+
+/// The narrow certificate contract. The fields must be filled by an
+/// Authenticode verification path, never by a browser extension or a TLS
+/// certificate. A valid signature does not prove the download is benign, so
+/// this token can only downgrade an AI-only warning to report; it can never
+/// turn a warning into clean and it can never override `hard`.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct AuthorityTrust {
+    pub pinned_spki: bool,
+    pub microsoft_root: bool,
+    pub code_signing_eku: bool,
+    pub timestamp_valid: bool,
+    pub revoked: bool,
+}
+
+impl AuthorityTrust {
+    pub fn is_trusted(&self) -> bool {
+        self.pinned_spki
+            && self.microsoft_root
+            && self.code_signing_eku
+            && self.timestamp_valid
+            && !self.revoked
+    }
+}
+
+/// The release policy. Hard rules are unconditional. Authority trust is
+/// deliberately restricted to the AI-only band and downgrades it to a report;
+/// a report still records the detection, so it is not a clean result.
+pub fn decide(assessment: &Assessment, authority: Option<&AuthorityTrust>) -> Decision {
+    if assessment.verdict != "malicious" {
+        return Decision::Clean;
+    }
+    if assessment.hard {
+        return Decision::Warning;
+    }
+    if authority.is_some_and(AuthorityTrust::is_trusted) {
+        return Decision::Report;
+    }
+    Decision::Warning
 }
 
 const WARNING_THRESHOLD: f32 = 0.86;
@@ -315,6 +367,7 @@ pub fn assess(features: &PageFeatures) -> Assessment {
         score: combined,
         reasons,
         script_score,
+        hard,
     }
 }
 
@@ -336,6 +389,40 @@ mod tests {
 
     fn features() -> PageFeatures {
         PageFeatures::default()
+    }
+
+    #[test]
+    fn authority_cannot_downgrade_a_hard_rule() {
+        let mut page = features();
+        page.miner_runtime = true;
+        let assessment = assess(&page);
+        let trust = AuthorityTrust {
+            pinned_spki: true,
+            microsoft_root: true,
+            code_signing_eku: true,
+            timestamp_valid: true,
+            revoked: false,
+        };
+        assert_eq!(decide(&assessment, Some(&trust)), Decision::Warning);
+    }
+
+    #[test]
+    fn authority_downgrades_ai_only_to_report_not_clean() {
+        let assessment = Assessment {
+            verdict: "malicious".to_string(),
+            score: 0.91,
+            reasons: vec![],
+            script_score: Some(0.99),
+            hard: false,
+        };
+        let trust = AuthorityTrust {
+            pinned_spki: true,
+            microsoft_root: true,
+            code_signing_eku: true,
+            timestamp_valid: true,
+            revoked: false,
+        };
+        assert_eq!(decide(&assessment, Some(&trust)), Decision::Report);
     }
 
     #[test]

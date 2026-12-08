@@ -155,6 +155,31 @@ At threshold 1.5 the same detector missed 8/74 (10.81%), so 1.0 is the chosen
 operating point. This is a label-free novelty signal, not the supervised page
 model and not a hard rule.
 
+## Authority policy (Authenticode, download-only)
+
+The native protocol now carries an optional `AuthorityTrust` token. It is
+deliberately narrow:
+
+```text
+hard rule        -> warning, certificate ignored
+AI-only malicious + trusted Authenticode -> report
+AI-only malicious + absent/untrusted      -> warning
+clean            -> unchanged
+```
+
+`report` still records a detection; it is not `clean`. The token requires:
+
+```text
+pinned SPKI + Microsoft root + code-signing EKU
++ timestamp valid at signing + not revoked
+```
+
+The policy itself is implemented and unit-tested. The actual Authenticode
+verification is not yet wired to a browser download path; until it is, the
+browser sends no authority token and the previous warning behavior is
+unchanged. On the current corpus every malicious case has a hard rule, so this
+policy does not reduce their warning recall.
+
 ## Current honest operating point
 
 ```text

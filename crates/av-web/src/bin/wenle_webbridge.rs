@@ -7,13 +7,15 @@
 
 use std::io::{self, Read, Write};
 
-use av_web::{assess, PageFeatures};
+use av_web::{assess, decide, AuthorityTrust, PageFeatures};
 use serde::Deserialize;
 use serde_json::json;
 
 #[derive(Debug, Deserialize)]
 struct Request {
     features: PageFeatures,
+    #[serde(default)]
+    authority: Option<AuthorityTrust>,
 }
 
 fn read_message() -> io::Result<Option<Vec<u8>>> {
@@ -108,8 +110,13 @@ fn main() {
             Ok(request) => {
                 let assessment = assess(&request.features);
                 log_assessment(&request.features, &assessment);
-                serde_json::to_value(assessment)
-                    .unwrap_or_else(|error| json!({ "error": error.to_string() }))
+                let decision = decide(&assessment, request.authority.as_ref());
+                let mut value = serde_json::to_value(&assessment)
+                    .unwrap_or_else(|error| json!({ "error": error.to_string() }));
+                if let Some(object) = value.as_object_mut() {
+                    object.insert("decision".to_string(), json!(decision));
+                }
+                value
             }
             Err(error) => json!({ "error": format!("invalid request: {error}") }),
         };

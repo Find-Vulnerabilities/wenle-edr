@@ -78,7 +78,13 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
         return;
       }
       const result = await assess(message.features);
-      if (result && result.verdict === 'malicious') {
+      const decision =
+        result && result.decision
+          ? result.decision
+          : result && result.verdict === 'malicious'
+            ? 'warning'
+            : 'clean';
+      if (decision === 'warning') {
         const key = `${tab.id}:${target}`;
         if (!warnedTabs.has(key)) {
           warnedTabs.set(key, Date.now());
@@ -87,7 +93,12 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
           });
         }
       }
-      sendResponse({ verdict: result ? result.verdict : 'clean' });
+      // A trusted-download report is recorded but deliberately does not replace
+      // the page with the warning interstitial.
+      sendResponse({
+        verdict: result ? result.verdict : 'clean',
+        decision,
+      });
     })().catch((error) => sendResponse({ error: String(error) }));
     return true;
   }
