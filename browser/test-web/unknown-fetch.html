@@ -1,0 +1,12 @@
+<!doctype html>
+<html lang="en">
+  <head><meta charset="utf-8"><title>Unknown raw fetch fixture</title></head>
+  <body>
+    <h1>Raw fetch fixture</h1>
+    <script>
+      // Harmless fixture: TEST-NET-3 has no service. This is intentionally a
+      // single raw-IP fetch, without clipboard or WebSocket context.
+      try { fetch('http://203.0.113.7/beacon'); } catch (error) {}
+    </script>
+  </body>
+</html>

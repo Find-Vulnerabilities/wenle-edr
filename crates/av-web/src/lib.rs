@@ -58,6 +58,13 @@ pub struct PageFeatures {
     pub hidden_cross_origin: u32,
     #[serde(default)]
     pub raw_ip_connections: u32,
+    /// Dynamic fetch/XHR/WebSocket destinations observed in the MAIN world.
+    #[serde(default)]
+    pub network_raw_ip: u32,
+    #[serde(default)]
+    pub websocket_connections: u32,
+    #[serde(default)]
+    pub clipboard_reads: u32,
     #[serde(default)]
     pub crypto_mining: u32,
     /// Strong miner evidence: a runtime constructor or a known miner host.
@@ -158,6 +165,35 @@ pub fn assess(features: &PageFeatures) -> Assessment {
                 features.raw_ip_connections
             ),
             0.45,
+        );
+    }
+    if features.network_raw_ip > 0 {
+        // A single direct IP fetch is common on ordinary sites (GitLab's
+        // marketing site did it). It is supporting context unless paired with
+        // clipboard or WebSocket exfiltration below.
+        add(
+            "WEB-RAW-NETWORK",
+            format!(
+                "{} dynamic connection(s) to a public raw IP",
+                features.network_raw_ip
+            ),
+            0.35,
+        );
+    }
+    if features.clipboard_reads > 0 && features.network_raw_ip > 0 {
+        hard = true;
+        add(
+            "WEB-CLIPBOARD-EXFIL",
+            "clipboard read followed by traffic to a raw IP".to_string(),
+            0.85,
+        );
+    }
+    if features.websocket_connections > 0 && features.network_raw_ip > 0 {
+        hard = true;
+        add(
+            "WEB-WEBSOCKET-RAW-IP",
+            "WebSocket traffic to a raw public IP".to_string(),
+            0.80,
         );
     }
     let script_miner_runtime = features
@@ -340,6 +376,44 @@ mod tests {
         let assessment = assess(&page);
         assert_eq!(assessment.verdict, "malicious");
         assert!(assessment.reasons.iter().any(|reason| reason.rule == "WEB-POPUP-BURST"));
+    }
+
+    #[test]
+    fn clipboard_read_plus_raw_ip_is_exfil() {
+        let mut page = features();
+        page.clipboard_reads = 1;
+        page.network_raw_ip = 1;
+        let assessment = assess(&page);
+        assert_eq!(assessment.verdict, "malicious");
+        assert!(assessment.reasons.iter().any(|reason| reason.rule == "WEB-CLIPBOARD-EXFIL"));
+    }
+
+    #[test]
+    fn websocket_to_public_raw_ip_is_hard() {
+        let mut page = features();
+        page.websocket_connections = 1;
+        page.network_raw_ip = 1;
+        let assessment = assess(&page);
+        assert_eq!(assessment.verdict, "malicious");
+        assert!(assessment.reasons.iter().any(|reason| reason.rule == "WEB-WEBSOCKET-RAW-IP"));
+    }
+
+    #[test]
+    fn raw_dynamic_fetch_alone_is_not_enough() {
+        let mut page = features();
+        page.network_raw_ip = 1;
+        let assessment = assess(&page);
+        assert_eq!(assessment.verdict, "clean");
+        assert!(assessment.reasons.iter().any(|reason| reason.rule == "WEB-RAW-NETWORK"));
+    }
+
+    #[test]
+    fn ordinary_fetch_without_raw_ip_is_clean() {
+        let mut page = features();
+        page.clipboard_reads = 1;
+        page.network_raw_ip = 0;
+        let assessment = assess(&page);
+        assert_eq!(assessment.verdict, "clean");
     }
 
     #[test]

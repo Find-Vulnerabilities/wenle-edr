@@ -119,16 +119,24 @@ as anomalous. The anomaly is a research signal, not a warning trigger.
 ## Current honest operating point
 
 ```text
-hard-rule hybrid: 64/64 synthetic malicious, 0 benign corpus FPs
-normal-site audit: 96 traces, 0 malicious verdicts
+hard-rule hybrid: 65/65 synthetic malicious, 0/99 benign corpus FPs
+normal-site audit: 100 traces, 0 malicious verdicts
 pure page AI:      ~50% held-out-family recall, not deployable
 anomaly:           63% recall with unacceptable benign FPs, not deployable
+unknown dynamic:   clipboard+raw 1/1, WebSocket+raw 1/1, single raw fetch 0/1
 unknown threat:    cannot be guaranteed by a supervised model; hard rules
                    cover known behaviour families only
 ```
 
+A single direct raw-IP fetch is no longer a hard signal: GitLab's normal
+marketing page performed one and produced a false warning. It remains
+supporting evidence; clipboard or WebSocket context is required for a hard
+signal. The consequence is an explicit, measured false negative for the
+`unknown-fetch` fixture, taken to preserve the zero-FP normal-site result.
+
 The 10% FNR target is met by the **hard-rule hybrid on the synthetic corpus**,
-not by the page AI. Real-world FNR/FPR is still unmeasured.
+not by the page AI, and not by the single-raw-fetch unknown case. Real-world
+FNR/FPR is still unmeasured.
 
 ## What a real page model needs
 

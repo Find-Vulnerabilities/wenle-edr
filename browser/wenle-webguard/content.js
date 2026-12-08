@@ -172,6 +172,10 @@
       hidden_iframes: frames.filter(hidden).length,
       hidden_cross_origin: hiddenCrossOrigin,
       raw_ip_connections: rawIps.length,
+      network_raw_ip: Number(document.documentElement.dataset.wenleNetworkRaw || 0) || 0,
+      websocket_connections:
+        Number(document.documentElement.dataset.wenleWebsockets || 0) || 0,
+      clipboard_reads: Number(document.documentElement.dataset.wenleClipboard || 0) || 0,
       crypto_mining: mining ? 1 : 0,
       miner_runtime: runtime,
       miner_hosts: minerHosts,
