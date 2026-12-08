@@ -102,6 +102,34 @@ rules with a hard behavioural signal trigger
 script AI is supporting evidence only
 ```
 
+## v3: benign-only anomaly
+
+`tools/page_ai_v3.py` learns a benign behavioural envelope and tests a
+99th-percentile operating point. It is not deployable:
+
+```text
+anomaly recall: 41/65 malicious (63%)
+anomaly FPR:    8 benign false positives in the synthetic/app groups
+```
+
+Removing normal-site noise (hidden frames, redirects, script counts) helped
+Google/Samsung, but then benign single-page apps with eval/atob were classified
+as anomalous. The anomaly is a research signal, not a warning trigger.
+
+## Current honest operating point
+
+```text
+hard-rule hybrid: 64/64 synthetic malicious, 0 benign corpus FPs
+normal-site audit: 96 traces, 0 malicious verdicts
+pure page AI:      ~50% held-out-family recall, not deployable
+anomaly:           63% recall with unacceptable benign FPs, not deployable
+unknown threat:    cannot be guaranteed by a supervised model; hard rules
+                   cover known behaviour families only
+```
+
+The 10% FNR target is met by the **hard-rule hybrid on the synthetic corpus**,
+not by the page AI. Real-world FNR/FPR is still unmeasured.
+
 ## What a real page model needs
 
 1. Hundreds of benign page-behaviour traces across normal sites, SPAs,
