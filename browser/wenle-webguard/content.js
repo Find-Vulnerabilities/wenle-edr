@@ -173,6 +173,15 @@
       hidden_cross_origin: hiddenCrossOrigin,
       raw_ip_connections: rawIps.length,
       network_raw_ip: Number(document.documentElement.dataset.wenleNetworkRaw || 0) || 0,
+      network_reserved_ip:
+        Number(document.documentElement.dataset.wenleNetworkReserved || 0) || 0,
+      network_raw_urls: (() => {
+        try {
+          return JSON.parse(document.documentElement.dataset.wenleRawUrls || '[]');
+        } catch {
+          return [];
+        }
+      })(),
       websocket_connections:
         Number(document.documentElement.dataset.wenleWebsockets || 0) || 0,
       clipboard_reads: Number(document.documentElement.dataset.wenleClipboard || 0) || 0,

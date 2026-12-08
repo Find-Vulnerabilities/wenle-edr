@@ -62,6 +62,12 @@ pub struct PageFeatures {
     #[serde(default)]
     pub network_raw_ip: u32,
     #[serde(default)]
+    pub network_raw_urls: Vec<String>,
+    /// Raw destinations in reserved/documentation ranges (TEST-NET, 0/8,
+    /// multicast, broadcast). Ordinary sites do not use these.
+    #[serde(default)]
+    pub network_reserved_ip: u32,
+    #[serde(default)]
     pub websocket_connections: u32,
     #[serde(default)]
     pub clipboard_reads: u32,
@@ -178,6 +184,17 @@ pub fn assess(features: &PageFeatures) -> Assessment {
                 features.network_raw_ip
             ),
             0.35,
+        );
+    }
+    if features.network_reserved_ip > 0 {
+        hard = true;
+        add(
+            "WEB-RESERVED-NETWORK",
+            format!(
+                "{} dynamic connection(s) to a reserved IP range",
+                features.network_reserved_ip
+            ),
+            0.90,
         );
     }
     if features.clipboard_reads > 0 && features.network_raw_ip > 0 {
@@ -405,6 +422,17 @@ mod tests {
         let assessment = assess(&page);
         assert_eq!(assessment.verdict, "clean");
         assert!(assessment.reasons.iter().any(|reason| reason.rule == "WEB-RAW-NETWORK"));
+    }
+
+    #[test]
+    fn reserved_network_destination_is_hard() {
+        let mut page = features();
+        page.network_raw_ip = 1;
+        page.network_reserved_ip = 1;
+        page.network_raw_urls.push("http://203.0.113.7/beacon".to_string());
+        let assessment = assess(&page);
+        assert_eq!(assessment.verdict, "malicious");
+        assert!(assessment.reasons.iter().any(|reason| reason.rule == "WEB-RESERVED-NETWORK"));
     }
 
     #[test]

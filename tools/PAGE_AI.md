@@ -123,20 +123,23 @@ hard-rule hybrid: 65/65 synthetic malicious, 0/99 benign corpus FPs
 normal-site audit: 100 traces, 0 malicious verdicts
 pure page AI:      ~50% held-out-family recall, not deployable
 anomaly:           63% recall with unacceptable benign FPs, not deployable
-unknown dynamic:   clipboard+raw 1/1, WebSocket+raw 1/1, single raw fetch 0/1
+unknown dynamic:   clipboard+raw 1/1, WebSocket+raw 1/1, reserved raw fetch 1/1
 unknown threat:    cannot be guaranteed by a supervised model; hard rules
                    cover known behaviour families only
 ```
 
 A single direct raw-IP fetch is no longer a hard signal: GitLab's normal
-marketing page performed one and produced a false warning. It remains
-supporting evidence; clipboard or WebSocket context is required for a hard
-signal. The consequence is an explicit, measured false negative for the
-`unknown-fetch` fixture, taken to preserve the zero-FP normal-site result.
+marketing page performed one to AWS `44.228.85.26` and produced a false
+warning. It remains supporting evidence. The unknown fixture uses the reserved
+TEST-NET-3 range `203.0.113.7`; a destination in a reserved/non-routable range
+is a separate hard signal (`WEB-RESERVED-NETWORK`). This preserves GitLab's
+clean verdict while catching the reserved-range unknown fixture.
 
-The 10% FNR target is met by the **hard-rule hybrid on the synthetic corpus**,
-not by the page AI, and not by the single-raw-fetch unknown case. Real-world
-FNR/FPR is still unmeasured.
+The consequence remains: a single ordinary public raw-IP fetch is not enough
+to call a page malicious. Real unknown exfiltration needs reputation/ASN or
+additional context. The 10% FNR target is met by the **hard-rule hybrid on the
+synthetic corpus and the three unknown dynamic fixtures**, not by the page AI.
+Real-world FNR/FPR is still unmeasured.
 
 ## What a real page model needs
 

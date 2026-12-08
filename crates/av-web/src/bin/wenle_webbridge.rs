@@ -70,6 +70,8 @@ fn log_assessment(features: &PageFeatures, assessment: &av_web::Assessment) {
             "document_write_unescape": features.document_write_unescape,
             "raw_ip": features.raw_ip_connections,
             "network_raw_ip": features.network_raw_ip,
+            "network_reserved_ip": features.network_reserved_ip,
+            "network_raw_urls": features.network_raw_urls,
             "websocket_connections": features.websocket_connections,
             "clipboard_reads": features.clipboard_reads,
             "crypto": features.crypto_mining,

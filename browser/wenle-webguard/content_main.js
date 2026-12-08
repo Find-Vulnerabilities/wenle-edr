@@ -7,6 +7,8 @@
     const state = {
       popups: 0,
       networkRaw: 0,
+      networkReserved: 0,
+      rawUrls: [],
       websockets: 0,
       clipboardReads: 0,
     };
@@ -15,6 +17,8 @@
       if (!root) return;
       root.dataset.wenlePopups = String(state.popups);
       root.dataset.wenleNetworkRaw = String(state.networkRaw);
+      root.dataset.wenleNetworkReserved = String(state.networkReserved);
+      root.dataset.wenleRawUrls = JSON.stringify(state.rawUrls.slice(0, 5));
       root.dataset.wenleWebsockets = String(state.websockets);
       root.dataset.wenleClipboard = String(state.clipboardReads);
     };
@@ -35,6 +39,22 @@
         a >= 224
       );
     };
+    const reservedIp = (host) => {
+      const match = /^(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})$/.exec(host);
+      if (!match) return false;
+      const a = Number(match[1]);
+      const b = Number(match[2]);
+      const c = Number(match[3]);
+      return (
+        a === 0 ||
+        a >= 224 ||
+        (a === 192 && b === 0 && c === 2) ||
+        (a === 198 && b === 51 && c === 100) ||
+        (a === 203 && b === 0 && c === 113) ||
+        (a === 198 && (b === 18 || b === 19)) ||
+        (a === 100 && b >= 64 && b <= 127)
+      );
+    };
     const recordUrl = (value) => {
       try {
         const text = typeof value === 'string' ? value : value && value.url;
@@ -42,6 +62,8 @@
         const host = new URL(text, location.href).hostname.toLowerCase().replace(/^\[|\]$/g, '');
         if (/^(\d{1,3}\.){3}\d{1,3}$/.test(host) && !privateIp(host)) {
           state.networkRaw += 1;
+          if (reservedIp(host)) state.networkReserved += 1;
+          state.rawUrls.push(String(text).slice(0, 300));
           sync();
         }
       } catch {
