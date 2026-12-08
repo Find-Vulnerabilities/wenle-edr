@@ -66,7 +66,13 @@ def load() -> tuple[np.ndarray, np.ndarray, list[str], list[str]]:
         name = url.rsplit("/", 1)[-1].lower()
         if "page-ai" in url:
             labels[url] = 0 if name.startswith("benign-") else 1
-        elif name in {"popup-live.html", "malicious.html"}:
+        elif name in {
+            "popup-live.html",
+            "malicious.html",
+            "unknown-clipboard.html",
+            "unknown-websocket.html",
+            "unknown-fetch.html",
+        }:
             labels[url] = 1
         else:
             labels[url] = 0

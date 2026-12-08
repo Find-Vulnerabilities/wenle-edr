@@ -31,6 +31,10 @@ FEATURES = [
     "eval_atob",
     "document_write_unescape",
     "raw_public_ip",
+    "network_raw_ip",
+    "network_reserved_ip",
+    "websocket_connections",
+    "clipboard_reads",
     "crypto_keywords",
     "miner_runtime",
     "miner_hosts",
@@ -60,6 +64,10 @@ def vector(row: dict) -> list[float]:
         float(counts.get("eval_atob", 0)),
         float(counts.get("document_write_unescape", 0)),
         float(counts.get("raw_ip", 0)),
+        float(counts.get("network_raw_ip", 0)),
+        float(counts.get("network_reserved_ip", 0)),
+        float(counts.get("websocket_connections", 0)),
+        float(counts.get("clipboard_reads", 0)),
         float(counts.get("crypto", 0)),
         1.0 if counts.get("miner_runtime") else 0.0,
         float(counts.get("miner_hosts", 0)),
@@ -123,9 +131,14 @@ def fit_logistic(
 
 
 def predict(
-    X: np.ndarray, mean: np.ndarray, scale: np.ndarray, w: np.ndarray, b: float
+    X: np.ndarray,
+    mean: np.ndarray,
+    scale: np.ndarray,
+    w: np.ndarray,
+    b: float,
+    threshold: float = 0.5,
 ) -> np.ndarray:
-    return (1.0 / (1.0 + np.exp(-np.clip(((X - mean) / scale) @ w + b, -40, 40)))) >= 0.5
+    return (1.0 / (1.0 + np.exp(-np.clip(((X - mean) / scale) @ w + b, -40, 40)))) >= threshold
 
 
 def metrics(y: np.ndarray, pred: np.ndarray) -> dict:

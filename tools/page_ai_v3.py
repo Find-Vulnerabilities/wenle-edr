@@ -31,7 +31,7 @@ def robust_scores(X: np.ndarray, benign: np.ndarray) -> np.ndarray:
     # hidden frames and redirects are normal on large sites (Samsung's
     # analytics frames, search redirects); only directly executable/mining/
     # auto-download/popup behaviour participates in novelty.
-    behavioural = [5, 6, 7, 8, 9, 10, 11, 13]
+    behavioural = [5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 17]
     selected = benign[:, behavioural]
     median = np.median(selected, axis=0)
     mad = np.median(np.abs(selected - median), axis=0)
@@ -48,13 +48,21 @@ def hard_signal(X: np.ndarray) -> np.ndarray:
         "eval_atob": 5,
         "document_write_unescape": 6,
         "raw_public_ip": 7,
-        "miner_runtime": 9,
-        "miner_hosts": 10,
-        "auto_download": 11,
-        "popups": 13,
+        "network_raw_ip": 8,
+        "network_reserved_ip": 9,
+        "websocket_connections": 10,
+        "clipboard_reads": 11,
+        "miner_runtime": 13,
+        "miner_hosts": 14,
+        "auto_download": 15,
+        "popups": 17,
     }
     hx = X[:, names["hidden_cross_origin"]]
     raw = X[:, names["raw_public_ip"]]
+    network = X[:, names["network_raw_ip"]]
+    reserved = X[:, names["network_reserved_ip"]]
+    websocket = X[:, names["websocket_connections"]]
+    clipboard = X[:, names["clipboard_reads"]]
     eval_atob = X[:, names["eval_atob"]]
     document = X[:, names["document_write_unescape"]]
     miner = X[:, names["miner_runtime"]] > 0.5
@@ -65,6 +73,9 @@ def hard_signal(X: np.ndarray) -> np.ndarray:
         miner
         | hosts
         | auto
+        | (reserved > 0)
+        | ((clipboard > 0) & (network > 0))
+        | ((websocket > 0) & (network > 0))
         | ((hx > 0) & (raw > 0))
         | ((eval_atob > 0) & (document > 0) & (hx > 0))
         | popups

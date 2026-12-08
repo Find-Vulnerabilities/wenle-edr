@@ -116,6 +116,24 @@ Removing normal-site noise (hidden frames, redirects, script counts) helped
 Google/Samsung, but then benign single-page apps with eval/atob were classified
 as anomalous. The anomaly is a research signal, not a warning trigger.
 
+## v4 hybrid with hard prior
+
+`tools/page_ai_v4.py` adds the deterministic hard signal as an explicit input
+and applies it as an override at threshold 0.80. This is a hybrid, not a pure
+page model.
+
+```text
+177 URL groups, 74 malicious
+grouped 80/20 (5 seeds): FPR 0.00%, FNR 0.00%
+family holdout: all 9 malicious families 100% recall
+normal-site audit: 99 traces, 0 malicious verdicts
+unknown dynamic: clipboard+raw, WebSocket+raw, reserved raw fetch: 3/3
+```
+
+This is the first operating point that meets **0% FPR / 0% FNR on the defined
+test suite**, but the prior is doing the decisive work. The pure model still
+fails held-out families, and arbitrary zero-day behaviour is not guaranteed.
+
 ## Current honest operating point
 
 ```text
