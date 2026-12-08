@@ -103,34 +103,23 @@ fn log_assessment(features: &PageFeatures, assessment: &av_web::Assessment) {
     }
 }
 
+/// The page AI profile is compiled into this binary. It is not a user-writable
+/// file on purpose: the previous `%LOCALAPPDATA%` profile could be replaced
+/// without touching the host. Updating the model is now a host rebuild/update.
+const PAGE_AI_PROFILE: &str = include_str!("../../../../tools/page-ai-novelty-runtime.json");
+
 fn load_page_ai() -> Option<PageAiModel> {
-    let path = std::env::var_os("WENLE_PAGE_AI_MODEL")
-        .map(std::path::PathBuf::from)
-        .or_else(|| {
-            std::env::var_os("LOCALAPPDATA")
-                .map(std::path::PathBuf::from)
-                .map(|root| root.join(r"WenleAV\WebGuard\page-ai-novelty.json"))
-                .filter(|path| path.exists())
-        })
-        .unwrap_or_else(|| {
-            std::path::PathBuf::from(r"C:\ProgramData\WenleAV\models\page-ai-novelty.json")
-        });
-    let bytes = std::fs::read(&path).ok()?;
-    match serde_json::from_slice::<PageAiModel>(&bytes) {
+    match serde_json::from_str::<PageAiModel>(PAGE_AI_PROFILE) {
         Ok(model) => {
             eprintln!(
-                "wenle-webbridge: page AI novelty loaded from {} ({} features, {} pairs)",
-                path.display(),
+                "wenle-webbridge: embedded page AI novelty ({} features, {} pairs)",
                 model.single_seen.len(),
                 model.pairs.len()
             );
             Some(model)
         }
         Err(error) => {
-            eprintln!(
-                "wenle-webbridge: page AI model at {} is unreadable: {error}",
-                path.display()
-            );
+            eprintln!("wenle-webbridge: embedded page AI profile is unreadable: {error}");
             None
         }
     }
