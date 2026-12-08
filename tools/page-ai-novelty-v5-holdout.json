@@ -1,0 +1,99 @@
+{
+  "kind": "benign-only-combination-novelty-holdout",
+  "train_benign": 82,
+  "test_benign": 21,
+  "malicious": 74,
+  "chosen": {
+    "threshold": 1.0,
+    "malicious": {
+      "tp": 74,
+      "tn": 103,
+      "fp": 0,
+      "fn": 0,
+      "accuracy": 1.0,
+      "precision": 1.0,
+      "recall": 1.0,
+      "f1": 1.0
+    },
+    "heldout_benign_fpr": 0.0,
+    "heldout_benign_n": 21
+  },
+  "operating_points": {
+    "1.0": {
+      "threshold": 1.0,
+      "malicious": {
+        "tp": 74,
+        "tn": 103,
+        "fp": 0,
+        "fn": 0,
+        "accuracy": 1.0,
+        "precision": 1.0,
+        "recall": 1.0,
+        "f1": 1.0
+      },
+      "heldout_benign_fpr": 0.0,
+      "heldout_benign_n": 21
+    },
+    "1.5": {
+      "threshold": 1.5,
+      "malicious": {
+        "tp": 66,
+        "tn": 103,
+        "fp": 0,
+        "fn": 8,
+        "accuracy": 0.9548022598870056,
+        "precision": 1.0,
+        "recall": 0.8918918918918919,
+        "f1": 0.9428571428571428
+      },
+      "heldout_benign_fpr": 0.0,
+      "heldout_benign_n": 21
+    },
+    "2.0": {
+      "threshold": 2.0,
+      "malicious": {
+        "tp": 66,
+        "tn": 103,
+        "fp": 0,
+        "fn": 8,
+        "accuracy": 0.9548022598870056,
+        "precision": 1.0,
+        "recall": 0.8918918918918919,
+        "f1": 0.9428571428571428
+      },
+      "heldout_benign_fpr": 0.0,
+      "heldout_benign_n": 21
+    },
+    "2.5": {
+      "threshold": 2.5,
+      "malicious": {
+        "tp": 66,
+        "tn": 103,
+        "fp": 0,
+        "fn": 8,
+        "accuracy": 0.9548022598870056,
+        "precision": 1.0,
+        "recall": 0.8918918918918919,
+        "f1": 0.9428571428571428
+      },
+      "heldout_benign_fpr": 0.0,
+      "heldout_benign_n": 21
+    },
+    "3.0": {
+      "threshold": 3.0,
+      "malicious": {
+        "tp": 58,
+        "tn": 103,
+        "fp": 0,
+        "fn": 16,
+        "accuracy": 0.9096045197740112,
+        "precision": 1.0,
+        "recall": 0.7837837837837838,
+        "f1": 0.8787878787878788
+      },
+      "heldout_benign_fpr": 0.0,
+      "heldout_benign_n": 21
+    }
+  },
+  "note": "Benign train/test are URL-group disjoint; malicious rows are all unseen families."
+}

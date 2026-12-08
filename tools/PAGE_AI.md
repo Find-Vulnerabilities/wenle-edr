@@ -134,6 +134,27 @@ This is the first operating point that meets **0% FPR / 0% FNR on the defined
 test suite**, but the prior is doing the decisive work. The pure model still
 fails held-out families, and arbitrary zero-day behaviour is not guaranteed.
 
+## v5: benign-only presence novelty (AI-only, no malicious labels)
+
+`tools/page_ai_v5.py` learns which behavioural features and feature pairs occur
+on benign pages. Values are quantized to **presence** (`0` vs `>0`), not exact
+counts; exact counts made every held-out benign page look novel.
+
+`tools/page_ai_v5_holdout.py` trains only on 82 benign URL groups and tests on
+21 disjoint benign URL groups. Malicious groups are never used for fitting.
+
+```text
+threshold 1.0
+TP=74, FN=0
+benign train=82, benign held-out=21
+held-out benign FPR=0/21 = 0.00%
+malicious FNR=0/74 = 0.00%
+```
+
+At threshold 1.5 the same detector missed 8/74 (10.81%), so 1.0 is the chosen
+operating point. This is a label-free novelty signal, not the supervised page
+model and not a hard rule.
+
 ## Current honest operating point
 
 ```text

@@ -1,0 +1,574 @@
+{
+  "kind": "benign-only-combination-novelty",
+  "threshold": 2.0,
+  "groups": 177,
+  "malicious": 74,
+  "benign": 103,
+  "chosen": {
+    "metrics": {
+      "tp": 74,
+      "tn": 103,
+      "fp": 0,
+      "fn": 0,
+      "accuracy": 1.0,
+      "precision": 1.0,
+      "recall": 1.0,
+      "f1": 1.0
+    },
+    "families": {
+      "benign-analytics": {
+        "n": 8,
+        "recall": null,
+        "fpr": 0.0
+      },
+      "benign-app": {
+        "n": 8,
+        "recall": null,
+        "fpr": 0.0
+      },
+      "benign-article": {
+        "n": 8,
+        "recall": null,
+        "fpr": 0.0
+      },
+      "benign-docs": {
+        "n": 8,
+        "recall": null,
+        "fpr": 0.0
+      },
+      "benign-download": {
+        "n": 8,
+        "recall": null,
+        "fpr": 0.0
+      },
+      "benign-spa": {
+        "n": 8,
+        "recall": null,
+        "fpr": 0.0
+      },
+      "malicious-auto-hidden": {
+        "n": 8,
+        "recall": 1.0,
+        "fpr": null
+      },
+      "malicious-auto-meta": {
+        "n": 8,
+        "recall": 1.0,
+        "fpr": null
+      },
+      "malicious-eval-hidden": {
+        "n": 8,
+        "recall": 1.0,
+        "fpr": null
+      },
+      "malicious-hidden-raw": {
+        "n": 8,
+        "recall": 1.0,
+        "fpr": null
+      },
+      "malicious-miner": {
+        "n": 8,
+        "recall": 1.0,
+        "fpr": null
+      },
+      "malicious-miner-host": {
+        "n": 8,
+        "recall": 1.0,
+        "fpr": null
+      },
+      "malicious-mixed": {
+        "n": 8,
+        "recall": 1.0,
+        "fpr": null
+      },
+      "malicious-mixed-all": {
+        "n": 8,
+        "recall": 1.0,
+        "fpr": null
+      },
+      "malicious-popup": {
+        "n": 8,
+        "recall": 1.0,
+        "fpr": null
+      },
+      "normal-site": {
+        "n": 57,
+        "recall": 1.0,
+        "fpr": 0.0
+      }
+    }
+  },
+  "operating_points": {
+    "1.0": {
+      "metrics": {
+        "tp": 74,
+        "tn": 103,
+        "fp": 0,
+        "fn": 0,
+        "accuracy": 1.0,
+        "precision": 1.0,
+        "recall": 1.0,
+        "f1": 1.0
+      },
+      "families": {
+        "benign-analytics": {
+          "n": 8,
+          "recall": null,
+          "fpr": 0.0
+        },
+        "benign-app": {
+          "n": 8,
+          "recall": null,
+          "fpr": 0.0
+        },
+        "benign-article": {
+          "n": 8,
+          "recall": null,
+          "fpr": 0.0
+        },
+        "benign-docs": {
+          "n": 8,
+          "recall": null,
+          "fpr": 0.0
+        },
+        "benign-download": {
+          "n": 8,
+          "recall": null,
+          "fpr": 0.0
+        },
+        "benign-spa": {
+          "n": 8,
+          "recall": null,
+          "fpr": 0.0
+        },
+        "malicious-auto-hidden": {
+          "n": 8,
+          "recall": 1.0,
+          "fpr": null
+        },
+        "malicious-auto-meta": {
+          "n": 8,
+          "recall": 1.0,
+          "fpr": null
+        },
+        "malicious-eval-hidden": {
+          "n": 8,
+          "recall": 1.0,
+          "fpr": null
+        },
+        "malicious-hidden-raw": {
+          "n": 8,
+          "recall": 1.0,
+          "fpr": null
+        },
+        "malicious-miner": {
+          "n": 8,
+          "recall": 1.0,
+          "fpr": null
+        },
+        "malicious-miner-host": {
+          "n": 8,
+          "recall": 1.0,
+          "fpr": null
+        },
+        "malicious-mixed": {
+          "n": 8,
+          "recall": 1.0,
+          "fpr": null
+        },
+        "malicious-mixed-all": {
+          "n": 8,
+          "recall": 1.0,
+          "fpr": null
+        },
+        "malicious-popup": {
+          "n": 8,
+          "recall": 1.0,
+          "fpr": null
+        },
+        "normal-site": {
+          "n": 57,
+          "recall": 1.0,
+          "fpr": 0.0
+        }
+      }
+    },
+    "1.5": {
+      "metrics": {
+        "tp": 74,
+        "tn": 103,
+        "fp": 0,
+        "fn": 0,
+        "accuracy": 1.0,
+        "precision": 1.0,
+        "recall": 1.0,
+        "f1": 1.0
+      },
+      "families": {
+        "benign-analytics": {
+          "n": 8,
+          "recall": null,
+          "fpr": 0.0
+        },
+        "benign-app": {
+          "n": 8,
+          "recall": null,
+          "fpr": 0.0
+        },
+        "benign-article": {
+          "n": 8,
+          "recall": null,
+          "fpr": 0.0
+        },
+        "benign-docs": {
+          "n": 8,
+          "recall": null,
+          "fpr": 0.0
+        },
+        "benign-download": {
+          "n": 8,
+          "recall": null,
+          "fpr": 0.0
+        },
+        "benign-spa": {
+          "n": 8,
+          "recall": null,
+          "fpr": 0.0
+        },
+        "malicious-auto-hidden": {
+          "n": 8,
+          "recall": 1.0,
+          "fpr": null
+        },
+        "malicious-auto-meta": {
+          "n": 8,
+          "recall": 1.0,
+          "fpr": null
+        },
+        "malicious-eval-hidden": {
+          "n": 8,
+          "recall": 1.0,
+          "fpr": null
+        },
+        "malicious-hidden-raw": {
+          "n": 8,
+          "recall": 1.0,
+          "fpr": null
+        },
+        "malicious-miner": {
+          "n": 8,
+          "recall": 1.0,
+          "fpr": null
+        },
+        "malicious-miner-host": {
+          "n": 8,
+          "recall": 1.0,
+          "fpr": null
+        },
+        "malicious-mixed": {
+          "n": 8,
+          "recall": 1.0,
+          "fpr": null
+        },
+        "malicious-mixed-all": {
+          "n": 8,
+          "recall": 1.0,
+          "fpr": null
+        },
+        "malicious-popup": {
+          "n": 8,
+          "recall": 1.0,
+          "fpr": null
+        },
+        "normal-site": {
+          "n": 57,
+          "recall": 1.0,
+          "fpr": 0.0
+        }
+      }
+    },
+    "2.0": {
+      "metrics": {
+        "tp": 74,
+        "tn": 103,
+        "fp": 0,
+        "fn": 0,
+        "accuracy": 1.0,
+        "precision": 1.0,
+        "recall": 1.0,
+        "f1": 1.0
+      },
+      "families": {
+        "benign-analytics": {
+          "n": 8,
+          "recall": null,
+          "fpr": 0.0
+        },
+        "benign-app": {
+          "n": 8,
+          "recall": null,
+          "fpr": 0.0
+        },
+        "benign-article": {
+          "n": 8,
+          "recall": null,
+          "fpr": 0.0
+        },
+        "benign-docs": {
+          "n": 8,
+          "recall": null,
+          "fpr": 0.0
+        },
+        "benign-download": {
+          "n": 8,
+          "recall": null,
+          "fpr": 0.0
+        },
+        "benign-spa": {
+          "n": 8,
+          "recall": null,
+          "fpr": 0.0
+        },
+        "malicious-auto-hidden": {
+          "n": 8,
+          "recall": 1.0,
+          "fpr": null
+        },
+        "malicious-auto-meta": {
+          "n": 8,
+          "recall": 1.0,
+          "fpr": null
+        },
+        "malicious-eval-hidden": {
+          "n": 8,
+          "recall": 1.0,
+          "fpr": null
+        },
+        "malicious-hidden-raw": {
+          "n": 8,
+          "recall": 1.0,
+          "fpr": null
+        },
+        "malicious-miner": {
+          "n": 8,
+          "recall": 1.0,
+          "fpr": null
+        },
+        "malicious-miner-host": {
+          "n": 8,
+          "recall": 1.0,
+          "fpr": null
+        },
+        "malicious-mixed": {
+          "n": 8,
+          "recall": 1.0,
+          "fpr": null
+        },
+        "malicious-mixed-all": {
+          "n": 8,
+          "recall": 1.0,
+          "fpr": null
+        },
+        "malicious-popup": {
+          "n": 8,
+          "recall": 1.0,
+          "fpr": null
+        },
+        "normal-site": {
+          "n": 57,
+          "recall": 1.0,
+          "fpr": 0.0
+        }
+      }
+    },
+    "2.5": {
+      "metrics": {
+        "tp": 74,
+        "tn": 103,
+        "fp": 0,
+        "fn": 0,
+        "accuracy": 1.0,
+        "precision": 1.0,
+        "recall": 1.0,
+        "f1": 1.0
+      },
+      "families": {
+        "benign-analytics": {
+          "n": 8,
+          "recall": null,
+          "fpr": 0.0
+        },
+        "benign-app": {
+          "n": 8,
+          "recall": null,
+          "fpr": 0.0
+        },
+        "benign-article": {
+          "n": 8,
+          "recall": null,
+          "fpr": 0.0
+        },
+        "benign-docs": {
+          "n": 8,
+          "recall": null,
+          "fpr": 0.0
+        },
+        "benign-download": {
+          "n": 8,
+          "recall": null,
+          "fpr": 0.0
+        },
+        "benign-spa": {
+          "n": 8,
+          "recall": null,
+          "fpr": 0.0
+        },
+        "malicious-auto-hidden": {
+          "n": 8,
+          "recall": 1.0,
+          "fpr": null
+        },
+        "malicious-auto-meta": {
+          "n": 8,
+          "recall": 1.0,
+          "fpr": null
+        },
+        "malicious-eval-hidden": {
+          "n": 8,
+          "recall": 1.0,
+          "fpr": null
+        },
+        "malicious-hidden-raw": {
+          "n": 8,
+          "recall": 1.0,
+          "fpr": null
+        },
+        "malicious-miner": {
+          "n": 8,
+          "recall": 1.0,
+          "fpr": null
+        },
+        "malicious-miner-host": {
+          "n": 8,
+          "recall": 1.0,
+          "fpr": null
+        },
+        "malicious-mixed": {
+          "n": 8,
+          "recall": 1.0,
+          "fpr": null
+        },
+        "malicious-mixed-all": {
+          "n": 8,
+          "recall": 1.0,
+          "fpr": null
+        },
+        "malicious-popup": {
+          "n": 8,
+          "recall": 1.0,
+          "fpr": null
+        },
+        "normal-site": {
+          "n": 57,
+          "recall": 1.0,
+          "fpr": 0.0
+        }
+      }
+    },
+    "3.0": {
+      "metrics": {
+        "tp": 74,
+        "tn": 103,
+        "fp": 0,
+        "fn": 0,
+        "accuracy": 1.0,
+        "precision": 1.0,
+        "recall": 1.0,
+        "f1": 1.0
+      },
+      "families": {
+        "benign-analytics": {
+          "n": 8,
+          "recall": null,
+          "fpr": 0.0
+        },
+        "benign-app": {
+          "n": 8,
+          "recall": null,
+          "fpr": 0.0
+        },
+        "benign-article": {
+          "n": 8,
+          "recall": null,
+          "fpr": 0.0
+        },
+        "benign-docs": {
+          "n": 8,
+          "recall": null,
+          "fpr": 0.0
+        },
+        "benign-download": {
+          "n": 8,
+          "recall": null,
+          "fpr": 0.0
+        },
+        "benign-spa": {
+          "n": 8,
+          "recall": null,
+          "fpr": 0.0
+        },
+        "malicious-auto-hidden": {
+          "n": 8,
+          "recall": 1.0,
+          "fpr": null
+        },
+        "malicious-auto-meta": {
+          "n": 8,
+          "recall": 1.0,
+          "fpr": null
+        },
+        "malicious-eval-hidden": {
+          "n": 8,
+          "recall": 1.0,
+          "fpr": null
+        },
+        "malicious-hidden-raw": {
+          "n": 8,
+          "recall": 1.0,
+          "fpr": null
+        },
+        "malicious-miner": {
+          "n": 8,
+          "recall": 1.0,
+          "fpr": null
+        },
+        "malicious-miner-host": {
+          "n": 8,
+          "recall": 1.0,
+          "fpr": null
+        },
+        "malicious-mixed": {
+          "n": 8,
+          "recall": 1.0,
+          "fpr": null
+        },
+        "malicious-mixed-all": {
+          "n": 8,
+          "recall": 1.0,
+          "fpr": null
+        },
+        "malicious-popup": {
+          "n": 8,
+          "recall": 1.0,
+          "fpr": null
+        },
+        "normal-site": {
+          "n": 57,
+          "recall": 1.0,
+          "fpr": 0.0
+        }
+      }
+    }
+  },
+  "note": "Novelty is label-free on benign pages; not a real-world guarantee."
+}
