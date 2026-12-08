@@ -71,6 +71,22 @@ The hard rules still catch miner-host, automatic downloads and hidden public
 raw-IP behaviour. `eval-hidden` needs a rule or anomaly signal, and `popup` is
 currently a weak fixture rather than a reliable malicious label.
 
+## Hybrid additions after v2
+
+Two rule gaps were closed without changing the script model:
+
+- `WEB-EVAL-HIDDEN-CROSS`: obfuscated eval + document.write + a cross-origin
+  hidden frame.
+- `WEB-POPUP-BURST`: at least five actual `window.open` calls counted by a
+  MAIN-world content script. A literal string search is not enough; the
+  `popup-live.html` fixture was used to verify the counter and warning.
+
+The browser hook is separate from scoring. The page AI remains a prototype;
+the rules are the safety net for families whose hard feature values never
+appeared in training. The synthetic corpus now covers eight malicious
+behaviour families, but the held-out-family metric for the pure model is still
+the honest number (5/8), not the grouped random split.
+
 ## Why this is not a result to deploy
 
 Four malicious groups are not enough to learn a page model. The first

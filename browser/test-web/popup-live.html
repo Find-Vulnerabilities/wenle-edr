@@ -1,0 +1,15 @@
+<!doctype html>
+<html lang="en">
+  <head><meta charset="utf-8"><title>Popup hook fixture</title></head>
+  <body>
+    <h1>Popup hook fixture</h1>
+    <script>
+      // A fixture for the MAIN-world counter. The browser may block the popups;
+      // the hook still counts the calls before the block.
+      for (let index = 0; index < 5; index += 1) {
+        try { window.open('about:blank', '_blank'); } catch (error) {}
+      }
+      eval(atob('Y29uc29sZS5sb2coJ3BvcHVwIGZpeHR1cmUnKQ=='));
+    </script>
+  </body>
+</html>

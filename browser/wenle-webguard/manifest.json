@@ -1,4 +1,4 @@
-﻿{
+{
     "manifest_version":  3,
     "name":  "Wenle Web Guard",
     "version":  "0.1.2",
@@ -16,6 +16,17 @@
                        "service_worker":  "background.js"
                    },
     "content_scripts":  [
+                            {
+                                "matches":  [
+                                                "\u003call_urls\u003e"
+                                            ],
+                                "js":  [
+                                           "content_main.js"
+                                       ],
+                                "run_at":  "document_start",
+                                "all_frames":  false,
+                                "world":  "MAIN"
+                            },
                             {
                                 "matches":  [
                                                 "\u003call_urls\u003e"

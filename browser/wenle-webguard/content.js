@@ -155,9 +155,12 @@
       downloads: downloadUrls,
       auto_download: downloadUrls.length > 0,
       meta_refresh: refresh,
-      // window.open cannot be observed retroactively; the inline source is a
-      // useful conservative signal, not an execution count.
-      popup_count: countMatches(lower, /window\.open\s*\(/g),
+      // Prefer the main-world hook's actual call count; the inline source count
+      // remains a fallback for pages that replace window.open themselves.
+      popup_count: Math.max(
+        Number(document.documentElement.dataset.wenlePopups || 0) || 0,
+        countMatches(lower, /window\.open\s*\(/g)
+      ),
       eval_atob:
         lower.includes('eval(') && lower.includes('atob(')
           ? countMatches(lower, /eval\s*\(\s*atob/g) || 1

@@ -134,7 +134,9 @@ def malicious(family: str, index: int) -> str:
         return page(
             f"Popup fixture {n}",
             f"""<script>
-              const openers = Array.from({{length: {8 + n}}}).map(() => 'window.open(\\'about:blank\\')');
+              for (let index = 0; index < {5 + n}; index += 1) {{
+                try {{ window.open('about:blank', '_blank'); }} catch (error) {{}}
+              }}
               eval(atob('Y29uc29sZS5sb2coJ3BvcHVwIHtufScp'));
             </script>""",
         )

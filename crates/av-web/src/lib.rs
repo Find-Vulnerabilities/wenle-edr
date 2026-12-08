@@ -132,10 +132,22 @@ pub fn assess(features: &PageFeatures) -> Assessment {
         );
     }
     if features.popup_count >= 5 {
+        hard = true;
         add(
             "WEB-POPUP-BURST",
-            format!("{} popup(s)", features.popup_count),
-            0.35,
+            format!("{} automatic popup(s)", features.popup_count),
+            0.55,
+        );
+    }
+    if features.eval_atob > 0
+        && features.document_write_unescape > 0
+        && features.hidden_cross_origin > 0
+    {
+        hard = true;
+        add(
+            "WEB-EVAL-HIDDEN-CROSS",
+            "obfuscated execution plus a cross-origin hidden frame".to_string(),
+            0.65,
         );
     }
     if features.raw_ip_connections > 0 {
@@ -306,6 +318,28 @@ mod tests {
         let assessment = assess(&page);
         assert_eq!(assessment.verdict, "malicious");
         assert!(assessment.reasons.iter().any(|reason| reason.rule == "WEB-HIDDEN-RAW-IP"));
+    }
+
+    #[test]
+    fn obfuscated_cross_origin_hidden_frame_is_hard() {
+        let mut page = features();
+        page.eval_atob = 1;
+        page.document_write_unescape = 1;
+        page.hidden_cross_origin = 1;
+        let assessment = assess(&page);
+        assert_eq!(assessment.verdict, "malicious");
+        assert!(assessment.reasons.iter().any(|reason| reason.rule == "WEB-EVAL-HIDDEN-CROSS"));
+    }
+
+    #[test]
+    fn popup_burst_with_obfuscation_is_hard() {
+        let mut page = features();
+        page.popup_count = 5;
+        page.eval_atob = 1;
+        page.document_write_unescape = 1;
+        let assessment = assess(&page);
+        assert_eq!(assessment.verdict, "malicious");
+        assert!(assessment.reasons.iter().any(|reason| reason.rule == "WEB-POPUP-BURST"));
     }
 
     #[test]
