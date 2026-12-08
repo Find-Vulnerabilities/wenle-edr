@@ -5,7 +5,7 @@
 //!
 //! `av-rules` decides what a **file** is, by looking at its bytes. That answers
 //! "is this program known-bad or structurally suspicious", and it cannot answer
-//! *"what is this program doing"* — a renamed document, a value written under
+//! *"what is this program doing"* â€” a renamed document, a value written under
 //! `Run`, `winword.exe` starting `cmd.exe`. The driver was taught to report
 //! those as three ordinary telemetry streams in October 2026 (file renames and
 //! deletes, process lineage, registry changes), and this crate is what reads
@@ -27,7 +27,7 @@
 //! A finding from this engine is **evidence, not a verdict**. Every rule in
 //! [`RULES_TOML`] scores below [`av_core::VerdictThresholds::default`]'s
 //! malicious threshold *on its own*, so no single behaviour event can quarantine
-//! or delete anything — a rule firing adds to a score, and only a score that
+//! or delete anything â€” a rule firing adds to a score, and only a score that
 //! crosses the threshold the rest of the product already uses can act. That is a
 //! policy choice with a measurement behind it: a behaviour rule that convicts on
 //! its own is a rule whose one measurement (this name, this count, this parent)
@@ -42,7 +42,7 @@
 //! `av_service::host::Host::drain_driver`: every driver event that is not a
 //! connection report is handed to [`Engine::observe_driver`] at the **top** of
 //! that loop, before the arms that log it and route it, because several of those
-//! arms `continue` — and a process start in particular teaches the engine who
+//! arms `continue` â€” and a process start in particular teaches the engine who
 //! started whom and then leaves through one of them. A returned [`Finding`] is
 //! published as a [`av_ipc::Detection`] with [`av_ipc::DetectionAction::Reported`],
 //! and only in the warning band.
@@ -55,8 +55,8 @@
 //!
 //! # Exclusions are a predicate, not a lower count
 //!
-//! [`Rule::path_excludes`] disqualifies a path that Windows churns by design —
-//! measured: `svchost.exe` deleting keys under `\REGISTRY\A\{…}` fired the mass
+//! [`Rule::path_excludes`] disqualifies a path that Windows churns by design â€”
+//! measured: `svchost.exe` deleting keys under `\REGISTRY\A\{â€¦}` fired the mass
 //! key-delete rule on a healthy machine. Raising `count` would have let a real
 //! sweep hide under the noise; an exclusion cannot make a rule match anything,
 //! so it can only narrow.
@@ -162,7 +162,7 @@ mod tests {
     #[test]
     fn the_shipped_rules_use_every_stream_the_driver_was_taught() {
         // If a whole telemetry stream has no rule, the increment that added it
-        // is not being used — which is worth a failing test rather than a
+        // is not being used â€” which is worth a failing test rather than a
         // paragraph in a report.
         let engine = builtin().expect("the shipped rules parse");
         let rules = engine.rules();
@@ -268,7 +268,7 @@ mod tests {
     fn an_exclusion_refusal_is_tellable_apart_from_a_plain_non_match() {
         // What the engine's `trace` line rests on. `matches` answers yes or no,
         // and a "no" from an exclusion reads exactly like a "no" from an event
-        // that never qualified — which is why an exclusion could only ever be
+        // that never qualified â€” which is why an exclusion could only ever be
         // measured by the absence of a warning. `verdict` keeps the difference.
         use crate::dsl::Verdict;
 
@@ -286,7 +286,7 @@ mod tests {
         );
         assert!(
             matches!(
-                rule.verdict(&instance, None, None),
+                rule.verdict(&instance, None, None, None),
                 Verdict::Excluded(pattern)
                     if pattern == r"\registry\machine\system\controlset*\services\*_*"
             ),
@@ -295,14 +295,14 @@ mod tests {
 
         let elsewhere = registry_record(r"\REGISTRY\MACHINE\SOFTWARE\Vendor\Product\Key", 0, 1);
         assert!(matches!(
-            rule.verdict(&elsewhere, None, None),
+            rule.verdict(&elsewhere, None, None, None),
             Verdict::Matches
         ));
 
         let mut other_detail = elsewhere;
         other_detail.detail = Detail::RegistryValueSet.code();
         assert!(
-            matches!(rule.verdict(&other_detail, None, None), Verdict::NoMatch),
+            matches!(rule.verdict(&other_detail, None, None, None), Verdict::NoMatch),
             "an event the rule never described was reported as excluded"
         );
     }
@@ -313,7 +313,7 @@ mod tests {
         // are not the only thing holding it up. Three answers are kept apart:
         // a known image on the list refuses, a known image off it does not,
         // and an image the engine never saw start cannot satisfy an exclusion
-        // — a missing fact must never read as "this is the uninstaller".
+        // â€” a missing fact must never read as "this is the uninstaller".
         use crate::dsl::Verdict;
 
         let mut engine = Engine::from_toml(
@@ -354,7 +354,7 @@ command_line: None,
             "the excluded image satisfied the rule"
         );
         assert!(matches!(
-            engine.rules()[0].verdict(&registry_record(path, 0, 1), Some("msiexec.exe"), None),
+            engine.rules()[0].verdict(&registry_record(path, 0, 1), Some("msiexec.exe"), None, None),
             Verdict::ExcludedByImage(pattern) if pattern == "msiexec.exe"
         ));
 
@@ -466,7 +466,7 @@ command_line: None,
     fn the_mass_key_delete_rule_ignores_the_search_index() {
         // Measured in the test VM on 2026-10-19: `SearchIndexer` deleted thirty
         // keys under `\REGISTRY\MACHINE\SOFTWARE\Microsoft\Windows Search\
-        // Gather\Windows\SystemIndex\Sites\LocalHost\Paths\…` at a session end.
+        // Gather\Windows\SystemIndex\Sites\LocalHost\Paths\â€¦` at a session end.
         // The index deletes and rebuilds that tree by design.
         let mut engine = builtin().expect("the shipped rules parse");
         let at = 1_000 * TICKS_PER_SECOND;
@@ -501,7 +501,7 @@ command_line: None,
         // Measured on 2026-10-19 at 13:56:00, a minute after the behaviour
         // fixture had finished: Defender's maintenance deleted twenty-five
         // files under `C:\ProgramData\Microsoft\Windows Defender\Scans\History\
-        // Store\…` in half a minute and BEH-0004 warned about a healthy
+        // Store\â€¦` in half a minute and BEH-0004 warned about a healthy
         // machine. The store is rotated and pruned by design. Both halves are
         // kept true: the rule stays quiet there, and the same number of
         // deletes somewhere else still fires.
@@ -755,8 +755,8 @@ command_line: None,
     fn the_mass_file_delete_rule_ignores_servicing_and_defender_tracing() {
         // Measured in the test VM on 2026-11-02 at 19:32 and 19:33, with the
         // service connected and nothing of ours running: Windows' servicing
-        // emptied `C:\Windows\CbsTemp\…` (twenty-five files in thirty seconds)
-        // and Defender pruned `…\Windows Defender\Support\…` a minute later.
+        // emptied `C:\Windows\CbsTemp\â€¦` (twenty-five files in thirty seconds)
+        // and Defender pruned `â€¦\Windows Defender\Support\â€¦` a minute later.
         // Both warned. They are two different subtrees -- `CbsTemp` is the
         // component-install scratch space and `Support` is where Defender's
         // tracing writes, not the scan history the older exclusion covers -- so
@@ -982,7 +982,7 @@ command_line: None,
         // install and uninstall pairs driven through winget. An uninstaller
         // removing the product it was installed to remove renames and deletes
         // that product's own tree in bulk, and no path can separate it from a
-        // sweep — `C:\Program Files\Audacity\…` is the same path either way.
+        // sweep â€” `C:\Program Files\Audacity\â€¦` is the same path either way.
         // The actor is what separates them. Each uninstaller below is named as
         // it was measured, and each must stay quiet; the same sweep by an
         // image that is not an uninstaller must still fire.
@@ -1114,6 +1114,33 @@ command_line: None,
             "the key-delete rule stopped reporting when the actor changed: {keys:?}"
         );
         assert_eq!(keys[0].rule_id, "BEH-0027");
+
+        // A basename must not buy the exclusion. `update.exe` is only trusted
+        // inside an AppData\Local application directory; the same name in a
+        // public folder is still a sweep.
+        engine.observe_driver(&event(
+            av_ipc::DriverEventAction::ProcessStarted,
+            av_ipc::DriverSubject::Process,
+            r"C:\Users\Public\update.exe",
+            7_201,
+            0,
+            0,
+        ));
+        let mut outside = Vec::new();
+        for step in 0..40u64 {
+            outside.extend(engine.observe_driver(&event(
+                av_ipc::DriverEventAction::FileDeleted,
+                av_ipc::DriverSubject::File,
+                r"C:\Users\example\Documents\report.docx",
+                7_201,
+                0,
+                step,
+            )));
+        }
+        assert!(
+            outside.iter().any(|finding| finding.rule_id == "BEH-0004"),
+            "a public update.exe bypassed the mass-delete rule: {outside:?}"
+        );
     }
 
     #[test]
@@ -1163,7 +1190,7 @@ command_line: None,
         // deleted the program's own `.txt` and `.png` files, a Joplin
         // uninstall did the same under its resources, and a winget source
         // update removed package artwork. The suffix list alone cannot tell
-        // those from a user's documents, so the rule also asks *whose* — and
+        // those from a user's documents, so the rule also asks *whose* â€” and
         // only a user's document roots answer yes. Nineteen events per shape:
         // below BEH-0003's twenty and BEH-0004's twenty-five, so only the
         // document rules can speak.
@@ -1291,7 +1318,7 @@ command_line: None,
     fn the_documents_deleted_rule_ignores_a_package_removal() {
         // Measured on the host on 2026-10-19 at 17:03 and 17:16: a winget
         // source update and a PowerToys uninstall removed package artwork
-        // under `C:\Program Files\WindowsApps\Deleted\…`, and BEH-0006 warned.
+        // under `C:\Program Files\WindowsApps\Deleted\â€¦`, and BEH-0006 warned.
         // That tree is where Windows retires an old package copy, so its
         // contents are never a user's documents. The same fifteen in Pictures
         // still fire.
@@ -1392,7 +1419,7 @@ command_line: None,
     fn the_mass_key_delete_rule_ignores_the_windows_bookkeeping_measured_on_the_host() {
         // Host measurement of 2026-10-19: Windows Error Reporting's
         // `TermReason` keys, a disconnected interface's `NetworkSetup2`
-        // properties, an installer's `Installer\UserData\…\Components`
+        // properties, an installer's `Installer\UserData\â€¦\Components`
         // entries, and the app state repository rewritten by package
         // installation and removal at 17:03 and 17:16. All four are scratch
         // space their owner rewrites.
@@ -1463,7 +1490,7 @@ command_line: None,
     #[test]
     fn the_mass_key_delete_rule_ignores_the_application_hive() {
         // Measured in the test VM on 2026-10-18: one `svchost.exe` (pid 968)
-        // deleted thirty keys under `\REGISTRY\A\{…}\WorkItems\{…}` in half a
+        // deleted thirty keys under `\REGISTRY\A\{â€¦}\WorkItems\{â€¦}` in half a
         // minute, and the rule warned about a healthy machine. The hive is
         // excluded, and this test keeps both halves true: it stays quiet there,
         // and it still fires somewhere else.
@@ -2047,8 +2074,8 @@ command_line: None,
     fn a_value_condition_cannot_be_satisfied_by_an_event_without_one() {
         // The rule that keeps this mechanism honest: a value predicate is a
         // statement about data, and an event that carried no data cannot
-        // satisfy it. The alternative — treating a missing value as an empty
-        // one — would make every `value_contains` rule fire on every registry
+        // satisfy it. The alternative â€” treating a missing value as an empty
+        // one â€” would make every `value_contains` rule fire on every registry
         // key change, which is the false-positive shape the field was added to
         // remove.
         let mut engine = Engine::from_toml(
@@ -2143,7 +2170,7 @@ command_line: None,
         // The structural fix this whole field exists for, on the shipped rules.
         // Every event below has the same key shape a normal installer writes;
         // what separates the two halves is the data. Measured on no machine
-        // yet — the driver did not carry a value until this build — so this
+        // yet â€” the driver did not carry a value until this build â€” so this
         // test pins the *rule's meaning*, and the VM run is where the values
         // themselves are measured.
         let run = r"\REGISTRY\MACHINE\SOFTWARE\Microsoft\Windows\CurrentVersion\Run\Vendor";

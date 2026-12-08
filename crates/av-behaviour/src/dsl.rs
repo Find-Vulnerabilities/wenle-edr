@@ -397,6 +397,12 @@ pub struct Rule {
     /// match, so an exclusion can never be satisfied by a missing fact.
     #[serde(default)]
     pub process_image_excludes: Vec<String>,
+    /// Case-insensitive substrings or `*` wildcards matched against the acting
+    /// process's **full image path**, not just its file name. This is the
+    /// replacement for name-only exclusions such as `update.exe`: a process
+    /// called `C:\Users\Public\update.exe` no longer satisfies it.
+    #[serde(default)]
+    pub process_path_excludes: Vec<String>,
     /// Case-insensitive substrings the registry value's **data** must contain.
     ///
     /// Added 2026-10-19, the day the driver began sending a value's contents.
@@ -513,9 +519,10 @@ impl Rule {
         record: &crate::Record,
         process_image: Option<&str>,
         parent_image: Option<&str>,
+        process_path: Option<&str>,
     ) -> bool {
         matches!(
-            self.verdict(record, process_image, parent_image),
+            self.verdict(record, process_image, parent_image, process_path),
             Verdict::Matches
         )
     }
@@ -534,6 +541,7 @@ impl Rule {
         record: &crate::Record,
         process_image: Option<&str>,
         parent_image: Option<&str>,
+        process_path: Option<&str>,
     ) -> Verdict<'a> {
         if self.subject != record.subject || !self.action.contains(&record.action) {
             return Verdict::NoMatch;
@@ -690,6 +698,18 @@ impl Rule {
                 return Verdict::ExcludedByImage(pattern);
             }
         }
+        // Full-path actor exclusions. A process can choose its basename; it
+        // cannot choose `C:\Windows\System32` without the same access as the
+        // system installer.
+        if let Some(path) = process_path {
+            if let Some(pattern) = self
+                .process_path_excludes
+                .iter()
+                .find(|pattern| excluded(path, pattern))
+            {
+                return Verdict::ExcludedByProcessPath(pattern);
+            }
+        }
         Verdict::Matches
     }
 }
@@ -711,6 +731,9 @@ pub(crate) enum Verdict<'a> {
     /// Every predicate and the path exclusions passed, but this entry refused
     /// the acting process's image.
     ExcludedByImage(&'a str),
+    /// Every predicate passed, but this full-image-path exclusion refused the
+    /// acting process.
+    ExcludedByProcessPath(&'a str),
     /// Every predicate passed, but this [`Rule::value_excludes`] entry refused
     /// the registry value's data.
     ExcludedByValue(&'a str),
@@ -967,7 +990,11 @@ impl RuleSet {
             // a rule that names one and also names another action would be half
             // mute -- the other action could never satisfy it.
             if !rule.command_line_contains.is_empty() || !rule.command_line_requires.is_empty() {
-                if rule.action.iter().any(|action| *action != Action::ProcessStarted) {
+                if rule
+                    .action
+                    .iter()
+                    .any(|action| *action != Action::ProcessStarted)
+                {
                     return Err(LoadError::Invalid {
                         id: rule.id.clone(),
                         reason: "a command-line condition is written for `process_started`, and \
@@ -985,6 +1012,7 @@ impl RuleSet {
                 ("path_prefix", &rule.path_prefix),
                 ("path_excludes", &rule.path_excludes),
                 ("process_image_excludes", &rule.process_image_excludes),
+                ("process_path_excludes", &rule.process_path_excludes),
                 ("process_image", &rule.process_image),
                 ("parent_image", &rule.parent_image),
                 ("value_contains", &rule.value_contains),
@@ -1022,6 +1050,18 @@ impl RuleSet {
                 return Err(LoadError::Invalid {
                     id: rule.id.clone(),
                     reason: format!("process_image_excludes entry `{pattern}` matches every image"),
+                });
+            }
+            if let Some(pattern) = rule
+                .process_path_excludes
+                .iter()
+                .find(|pattern| pattern.trim().chars().all(|character| character == '*'))
+            {
+                return Err(LoadError::Invalid {
+                    id: rule.id.clone(),
+                    reason: format!(
+                        "process_path_excludes entry `{pattern}` matches every image path"
+                    ),
                 });
             }
             if let Some(pattern) = rule

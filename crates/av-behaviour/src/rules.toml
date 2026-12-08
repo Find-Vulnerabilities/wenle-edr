@@ -138,9 +138,17 @@ path_excludes = [
 # sweeps a user's documents is still reported, because these entries refuse
 # only this mass-file rule, and BEH-0005's document roots do not include any
 # program tree.
-process_image_excludes = [
-    "msiexec.exe", "unins*.exe", "*uninstall*.exe", "un_a.exe", "un_b.exe",
-    "un.exe", "_unins", "_iu", "update.exe",
+process_path_excludes = [
+    "*\\windows\\system32\\msiexec.exe",
+    "*\\windows\\syswow64\\msiexec.exe",
+    "*\\appdata\\local\\temp\\*\\unins*.exe",
+    "*\\appdata\\local\\temp\\*\\uninstall*.exe",
+    "*\\appdata\\local\\temp\\*\\un_a.exe",
+    "*\\appdata\\local\\temp\\*\\un_b.exe",
+    "*\\appdata\\local\\temp\\*\\_iu",
+    "*\\appdata\\local\\*\\update.exe",
+    "*\\program files*\\*\\unins*.exe",
+    "*\\program files*\\*\\uninstall*.exe",
 ]
 count = 20
 window_seconds = 30
@@ -249,9 +257,17 @@ path_excludes = [
 # A process named `unins000.exe` that deletes a user's documents is still
 # reported: these entries refuse only this mass-file rule, and a document root
 # is not an uninstaller's own tree.
-process_image_excludes = [
-    "msiexec.exe", "unins*.exe", "*uninstall*.exe", "un_a.exe", "un_b.exe",
-    "un.exe", "_unins", "_iu", "update.exe",
+process_path_excludes = [
+    "*\\windows\\system32\\msiexec.exe",
+    "*\\windows\\syswow64\\msiexec.exe",
+    "*\\appdata\\local\\temp\\*\\unins*.exe",
+    "*\\appdata\\local\\temp\\*\\uninstall*.exe",
+    "*\\appdata\\local\\temp\\*\\un_a.exe",
+    "*\\appdata\\local\\temp\\*\\un_b.exe",
+    "*\\appdata\\local\\temp\\*\\_iu",
+    "*\\appdata\\local\\*\\update.exe",
+    "*\\program files*\\*\\unins*.exe",
+    "*\\program files*\\*\\uninstall*.exe",
 ]
 count = 25
 window_seconds = 30
@@ -795,9 +811,17 @@ path_excludes = [
 # exactly what the rule is for and exactly what an uninstall is. The remaining
 # warnings in the round were all of this shape; a process with none of these
 # names deleting thirty keys is still reported.
-process_image_excludes = [
-    "msiexec.exe", "unins*.exe", "*uninstall*.exe", "un_a.exe", "un_b.exe",
-    "un.exe", "_unins", "_iu", "update.exe",
+process_path_excludes = [
+    "*\\windows\\system32\\msiexec.exe",
+    "*\\windows\\syswow64\\msiexec.exe",
+    "*\\appdata\\local\\temp\\*\\unins*.exe",
+    "*\\appdata\\local\\temp\\*\\uninstall*.exe",
+    "*\\appdata\\local\\temp\\*\\un_a.exe",
+    "*\\appdata\\local\\temp\\*\\un_b.exe",
+    "*\\appdata\\local\\temp\\*\\_iu",
+    "*\\appdata\\local\\*\\update.exe",
+    "*\\program files*\\*\\unins*.exe",
+    "*\\program files*\\*\\uninstall*.exe",
 ]
 count = 30
 window_seconds = 30

@@ -164,6 +164,10 @@ pub struct Finding {
 struct ProcessInfo {
     /// The image's file name, folded. `None` when the start event named no path.
     image: Option<String>,
+    /// The image's full path, folded. Kept separately from [`Self::image`]
+    /// because exclusions must be allowed to name a directory, not just a
+    /// basename.
+    path: Option<String>,
     /// The creator's image name, folded, when it had been seen starting.
     parent: Option<String>,
     /// Insertion order, for eviction.
@@ -273,6 +277,10 @@ impl Engine {
             .processes
             .get(&record.process_id)
             .and_then(|info| info.image.clone());
+        let path = self
+            .processes
+            .get(&record.process_id)
+            .and_then(|info| info.path.clone());
         let parent = self
             .processes
             .get(&record.process_id)
@@ -294,13 +302,22 @@ impl Engine {
             enum Refusal {
                 Path(String),
                 Image(String),
+                ProcessPath(String),
                 Value(String),
             }
-            let refusal = match self.rules[index].verdict(record, image.as_deref(), parent.as_deref()) {
+            let refusal = match self.rules[index].verdict(
+                record,
+                image.as_deref(),
+                parent.as_deref(),
+                path.as_deref(),
+            ) {
                 Verdict::NoMatch => continue,
                 Verdict::Matches => None,
                 Verdict::Excluded(pattern) => Some(Refusal::Path(pattern.to_string())),
                 Verdict::ExcludedByImage(pattern) => Some(Refusal::Image(pattern.to_string())),
+                Verdict::ExcludedByProcessPath(pattern) => {
+                    Some(Refusal::ProcessPath(pattern.to_string()))
+                }
                 Verdict::ExcludedByValue(pattern) => Some(Refusal::Value(pattern.to_string())),
             };
             if let Some(refusal) = refusal {
@@ -311,24 +328,32 @@ impl Engine {
                 // that volume is also what made the log the slowest part of the
                 // loop -- see `EXCLUSION_QUIET_SECONDS`.
                 let line = match &refusal {
-                    Refusal::Path(pattern) => self.note_exclusion(
-                        index,
-                        pattern,
-                        record.timestamp,
-                        || format!("last: {}", record.path.as_deref().unwrap_or("")),
-                    ),
-                    Refusal::Image(pattern) => self.note_exclusion(
-                        index,
-                        pattern,
-                        record.timestamp,
-                        || format!("the acting image was {}", image.as_deref().unwrap_or("unknown")),
-                    ),
-                    Refusal::Value(pattern) => self.note_exclusion(
-                        index,
-                        pattern,
-                        record.timestamp,
-                        || format!("the value was `{}`", record.value.as_deref().unwrap_or("")),
-                    ),
+                    Refusal::Path(pattern) => {
+                        self.note_exclusion(index, pattern, record.timestamp, || {
+                            format!("last: {}", record.path.as_deref().unwrap_or(""))
+                        })
+                    }
+                    Refusal::Image(pattern) => {
+                        self.note_exclusion(index, pattern, record.timestamp, || {
+                            format!(
+                                "the acting image was {}",
+                                image.as_deref().unwrap_or("unknown")
+                            )
+                        })
+                    }
+                    Refusal::ProcessPath(pattern) => {
+                        self.note_exclusion(index, pattern, record.timestamp, || {
+                            format!(
+                                "the acting image path was {}",
+                                path.as_deref().unwrap_or("unknown")
+                            )
+                        })
+                    }
+                    Refusal::Value(pattern) => {
+                        self.note_exclusion(index, pattern, record.timestamp, || {
+                            format!("the value was `{}`", record.value.as_deref().unwrap_or(""))
+                        })
+                    }
                 };
                 if let Some(line) = line {
                     log::trace!("{line}");
@@ -445,7 +470,9 @@ impl Engine {
 
         let mut rules: Vec<&str> = state.scores.keys().map(String::as_str).collect();
         rules.sort_unstable();
-        let image = findings.iter().find_map(|finding| finding.process_image.clone());
+        let image = findings
+            .iter()
+            .find_map(|finding| finding.process_image.clone());
         Some(Finding {
             rule_id: AGREEMENT_RULE_ID.to_string(),
             name: "several independent signals agree".to_string(),
@@ -509,7 +536,8 @@ impl Engine {
                 if self.exclusions.len() >= MAX_EXCLUSION_KEYS {
                     self.exclusions.clear();
                 }
-                self.exclusions.insert(key, ExclusionRun { last: at, count: 0 });
+                self.exclusions
+                    .insert(key, ExclusionRun { last: at, count: 0 });
                 Some(format!(
                     "behaviour: {id} excluded an event by `{pattern}` ({})",
                     detail()
@@ -558,6 +586,7 @@ impl Engine {
             record.process_id,
             ProcessInfo {
                 image: Some(image),
+                path: record.folded().map(str::to_string),
                 parent,
                 order: self.order,
             },
@@ -701,7 +730,8 @@ mod tests {
         assert!(first.expect("said at once").contains("excluded an event"));
 
         for n in 1..=3 {
-            let silent = engine.note_exclusion(0, pattern, n * 10 * TICKS_PER_SECOND, || "x".to_string());
+            let silent =
+                engine.note_exclusion(0, pattern, n * 10 * TICKS_PER_SECOND, || "x".to_string());
             assert!(silent.is_none(), "line {n} should have been counted");
         }
 
@@ -712,7 +742,8 @@ mod tests {
         assert!(line.contains("60 s"), "{line}");
 
         // A different pattern is a different run, and says its own first line.
-        let other = engine.note_exclusion(0, "\\other\\", 71 * TICKS_PER_SECOND, || "y".to_string());
+        let other =
+            engine.note_exclusion(0, "\\other\\", 71 * TICKS_PER_SECOND, || "y".to_string());
         assert!(other.expect("its own line").contains("\\other\\"));
     }
 
