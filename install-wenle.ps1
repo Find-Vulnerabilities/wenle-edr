@@ -320,6 +320,32 @@ function Invoke-Install {
             Write-Log 'service STOP/CHANGE_CONFIG/DELETE/WRITE_DAC/WRITE_OWNER denied to administrators and interactive users'
         }
 
+        # The service object DACL above does not cover the registry key that
+        # stores Start. Without this, regedit can set Start=4 and bypass the
+        # service entirely before it runs. Keep the owner unchanged (Set-Acl
+        # refuses SYSTEM as owner on this key); the deny ACE is what stops the
+        # ordinary regedit/sc.exe write.
+        try {
+            $serviceKey = 'HKLM:\SYSTEM\CurrentControlSet\Services\WenleAvService'
+            $serviceAcl = Get-Acl -Path $serviceKey
+            $serviceAcl.SetAccessRuleProtection($true, $true)
+            $systemSid = New-Object System.Security.Principal.SecurityIdentifier('S-1-5-18')
+            $adminsSid = New-Object System.Security.Principal.SecurityIdentifier('S-1-5-32-544')
+            $usersSid = New-Object System.Security.Principal.SecurityIdentifier('S-1-5-32-545')
+            $serviceAcl.AddAccessRule((New-Object System.Security.AccessControl.RegistryAccessRule(
+                $systemSid, 'FullControl', 'Allow')))
+            $serviceAcl.AddAccessRule((New-Object System.Security.AccessControl.RegistryAccessRule(
+                $adminsSid, 'ReadKey, EnumerateSubKeys, Notify, ReadPermissions', 'Allow')))
+            $serviceAcl.AddAccessRule((New-Object System.Security.AccessControl.RegistryAccessRule(
+                $adminsSid, 'SetValue, CreateSubKey, Delete, ChangePermissions, TakeOwnership', 'Deny')))
+            $serviceAcl.AddAccessRule((New-Object System.Security.AccessControl.RegistryAccessRule(
+                $usersSid, 'ReadKey, EnumerateSubKeys, Notify, ReadPermissions', 'Allow')))
+            Set-Acl -Path $serviceKey -AclObject $serviceAcl
+            Write-Log 'service Start registry value denied to administrators and interactive users'
+        } catch {
+            Write-Log ('could not harden the service registry key: ' + $_.Exception.Message) 'WARN'
+        }
+
         # Watchdog: start the service again if it is cleanly stopped. This is
         # deliberately a SYSTEM scheduled task rather than another service:
         # it is user-mode deterrence, not a PPL/ELAM boundary. `service ensure`
