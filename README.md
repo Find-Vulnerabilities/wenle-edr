@@ -57,10 +57,15 @@ production-signed product.
    .\install-wenle.ps1
    ```
 
-The installer enables test signing, reboots, and resumes from an AtLogOn task.
-It installs the service and driver, fetches rules if they are not in the
-payload, registers the GUI integrations, verifies the files, and starts the
-GUI.
+The installer trusts `wenle-test-2026.cer`, enables test signing, reboots, and
+resumes from an AtLogOn task. It installs the service and driver, fetches rules
+if they are not in the payload, registers the GUI integrations, verifies every
+signed PE/dll/sys with `Get-AuthenticodeSignature`, verifies the release
+manifest, and starts the GUI.
+
+The zip also carries a detached Ed25519 release signature (`manifest.sig` over
+`manifest.txt` + `version.txt`) and `update-pubkey.hex`; `wenle update verify`
+checks that signature before `update apply` is allowed to change anything.
 
 ## Install the browser behaviour guard (Edge/Chrome)
 
@@ -114,18 +119,18 @@ Chrome:
 
 ```text
 chrome://extensions
-→ Developer mode
-→ Load unpacked
-→ <release>\browser\wenle-webguard
+â†’ Developer mode
+â†’ Load unpacked
+â†’ <release>\browser\wenle-webguard
 ```
 
 Edge:
 
 ```text
 edge://extensions
-→ Developer mode
-→ Load unpacked
-→ <release>\browser\wenle-webguard
+â†’ Developer mode
+â†’ Load unpacked
+â†’ <release>\browser\wenle-webguard
 ```
 
 The extension has a fixed key, so its ID is always:
@@ -166,8 +171,8 @@ Removing the extension is a browser operation and is never blocked by the
 native host's file ACL:
 
 ```text
-chrome://extensions → Wenle Web Guard → Remove
-edge://extensions   → Wenle Web Guard → Remove
+chrome://extensions â†’ Wenle Web Guard â†’ Remove
+edge://extensions   â†’ Wenle Web Guard â†’ Remove
 ```
 
 To also remove the machine-wide native host, use an elevated PowerShell:
@@ -240,7 +245,7 @@ scan is simply unavailable.
 
 There is **one user switch**, not two:
 
-- `Deep scan manual scans with the CPU emulator` — `scanning.deep_scan`,
+- `Deep scan manual scans with the CPU emulator` â€” `scanning.deep_scan`,
   off by default. It applies only to scans started from the GUI.
 
 Realtime file monitoring does **not** have an off switch. The loader forces

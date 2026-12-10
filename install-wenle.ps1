@@ -138,6 +138,27 @@ function Install-TestCertificate {
     }
 }
 
+function Assert-SignedPayload {
+    $signed = @(
+        'wenle.exe',
+        'wenle-av-service.exe',
+        'wenle-gui.exe',
+        'wenle-notify.exe',
+        'wenle-mwemu.exe',
+        'WenleAvFilter.sys',
+        'av_amsi.dll'
+    )
+    foreach ($name in $signed) {
+        $path = Join-Path $InstallDir $name
+        if (-not (Test-Path $path)) { continue }
+        $signature = Get-AuthenticodeSignature -LiteralPath $path
+        if ($signature.Status -ne 'Valid') {
+            throw "payload signature is not valid for $name : $($signature.Status) $($signature.StatusMessage)"
+        }
+        Write-Log "signature valid: $name ($($signature.SignerCertificate.Subject))"
+    }
+}
+
 function Wait-Service {
     param([string]$Name, [string]$Wanted = 'Running', [int]$Seconds = 30)
     for ($i = 0; $i -lt $Seconds; $i++) {
@@ -225,7 +246,7 @@ function Copy-Payload {
             Copy-Item -LiteralPath $from -Destination $to -Force
         }
     }
-    foreach ($optional in @('rules.avdb', 'av_amsi.dll')) {
+    foreach ($optional in @('rules.avdb', 'av_amsi.dll', 'wenle-mwemu.exe', 'wenle-scan.exe', 'wenle-webbridge.exe')) {
         $from = Join-Path $Source $optional
         $to = Join-Path $InstallDir $optional
         if ((Test-Path $from) -and ([IO.Path]::GetFullPath($from) -ne [IO.Path]::GetFullPath($to))) {
@@ -281,6 +302,7 @@ function Invoke-Install {
         throw 'testsigning is not enabled after reboot; Secure Boot or policy is preventing it. Disable Secure Boot, run "bcdedit /set testsigning on", reboot, then run this script with -Resume.'
     }
     Install-TestCertificate
+    Assert-SignedPayload
 
     if (-not (Test-FilterLoaded)) {
         $service = Get-Service -Name WenleAvService -ErrorAction SilentlyContinue

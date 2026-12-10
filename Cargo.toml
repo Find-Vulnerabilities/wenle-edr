@@ -317,5 +317,3 @@ iter_over_hash_type = "warn"
 # * `panic` ??? fires on every `assert!` and `panic!` in test and test-helper
 #   code. A panic in a test *is* the desired behaviour, so the lint can only be
 #   made useful by relaxing it everywhere it would fire.
-
-
