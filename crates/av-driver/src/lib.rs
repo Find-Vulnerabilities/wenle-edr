@@ -3433,22 +3433,9 @@ unsafe fn protect_handle(
                             units += 1;
                         }
                     }
-                    let sequence = NEXT_EVENT_SEQUENCE.fetch_add(1, Ordering::Relaxed);
-                    unsafe {
-                        send_event(
-                            sequence,
-                            interrupt_time_100ns(),
-                            SubjectKind::Process,
-                            EventAction::ProcessAccessDenied,
-                            flt::PsGetCurrentProcessId() as usize as u32,
-                            0,
-                            requested,
-                            &path[..units],
-                            &[],
-                            0,
-                            false,
-                        );
-                    }
+                    let caller_process_id =
+                        unsafe { flt::PsGetCurrentProcessId() } as usize as u32;
+                    defer_process_access_event(caller_process_id, requested, &path[..units]);
                 }
             }
         }
@@ -4498,6 +4485,50 @@ fn defer_write_event(process_id: u32, name: &[u16], units: usize) {
 ///
 /// A dropped event is silent rather than counted, for the reason
 /// [`defer_write_event`] gives: `DriverStats` has no field for one.
+fn defer_process_access_event(process_id: u32, detail: u32, path: &[u16]) {
+    if !flt::may_defer_for_the_service() {
+        return;
+    }
+    if PENDING_PROCESS_EVENTS.load(Ordering::Relaxed) >= MAX_PENDING_PROCESS_EVENTS {
+        return;
+    }
+    let filter = FILTER.load(Ordering::Acquire);
+    if filter.is_null() {
+        return;
+    }
+    let block = unsafe {
+        flt::ExAllocatePool2(
+            flt::POOL_FLAG_NON_PAGED,
+            core::mem::size_of::<PendingProcessEvent>(),
+            flt::PROCESS_EVENT_TAG,
+        )
+    }
+    .cast::<PendingProcessEvent>();
+    if block.is_null() {
+        return;
+    }
+    let pending = unsafe { &mut *block };
+    pending.event.sequence = NEXT_EVENT_SEQUENCE.fetch_add(1, Ordering::Relaxed);
+    pending.event.now_100ns = interrupt_time_100ns();
+    pending.event.process_id = process_id;
+    pending.parent_process_id = 0;
+    pending.event.detail = detail;
+    pending.event.subject = SubjectKind::Process;
+    pending.event.action = EventAction::ProcessAccessDenied;
+    let units = path.len().min(MAX_PATH_UNITS);
+    pending.units = units as u32;
+    pending.path[..units].copy_from_slice(&path[..units]);
+    unsafe {
+        queue_pending(
+            block.cast::<c_void>(),
+            flt::PROCESS_EVENT_TAG,
+            process_event_worker,
+            &PENDING_PROCESS_EVENTS,
+            filter,
+        );
+    }
+}
+
 fn defer_file_event(action: EventAction, process_id: u32, detail: u32, path: &[u16]) {
     if !flt::may_defer_for_the_service() {
         return;

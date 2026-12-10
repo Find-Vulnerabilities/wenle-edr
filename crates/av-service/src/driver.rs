@@ -277,7 +277,10 @@ fn action_from_wire(code: u32) -> DriverEventAction {
         Some(EventAction::FileRenamed) => DriverEventAction::FileRenamed,
         Some(EventAction::FileDeleted) => DriverEventAction::FileDeleted,
         Some(EventAction::RegistryChanged) => DriverEventAction::RegistryChanged,
-        Some(EventAction::ProcessAccessDenied) => DriverEventAction::ProcessAccessDenied,
+        Some(EventAction::ProcessAccessDenied) => {
+            log::warn!("driver reported a denied process memory-read handle");
+            DriverEventAction::ProcessAccessDenied
+        }
         None => DriverEventAction::Unrecognised { code },
     }
 }
