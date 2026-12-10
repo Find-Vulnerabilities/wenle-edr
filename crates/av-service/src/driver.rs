@@ -224,6 +224,9 @@ pub fn clear_original() -> Result<(), String> {
 /// `Unrecognised { code }` — carried rather than dropped, so that a client can
 /// show it and a log can record the number that would have to be added.
 pub fn translate(message: &av_driver_proto::wire::EventMessage) -> DriverEvent {
+    if message.action == av_driver_proto::event::EventAction::WIRE_PROCESS_ACCESS_DENIED {
+        log::warn!("raw driver event: process access denied wire code arrived");
+    }
     let mut event = DriverEvent {
         sequence: message.sequence,
         timestamp_100ns: message.timestamp_100ns,
