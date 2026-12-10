@@ -849,6 +849,9 @@ pub enum DriverEventAction {
     /// value was set, 4 a value was deleted, 5 a key was renamed. The codes are
     /// `av_driver_proto::event::EventAction`'s `REGISTRY_*` constants.
     RegistryChanged,
+    /// An attempt to open a process with `PROCESS_VM_READ` was reduced to a
+    /// handle without that right. `path` is the target image.
+    ProcessAccessDenied,
     /// An action code this build does not define, carried rather than dropped.
     Unrecognised {
         /// The wire code, so a reader can log it and a later build can name it.
@@ -865,7 +868,9 @@ impl DriverEventAction {
     pub const fn is_blocking(self) -> bool {
         matches!(
             self,
-            DriverEventAction::ExecutionBlocked | DriverEventAction::WriteBlocked
+            DriverEventAction::ExecutionBlocked
+                | DriverEventAction::WriteBlocked
+                | DriverEventAction::ProcessAccessDenied
         )
     }
 }

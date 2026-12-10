@@ -107,6 +107,8 @@ pub enum Action {
     FileDeleted,
     /// A registry key or value changed.
     RegistryChanged,
+    /// A handle open with `PROCESS_VM_READ` was denied or stripped.
+    ProcessAccessDenied,
 }
 
 impl Action {
@@ -127,6 +129,7 @@ impl Action {
             av_ipc::DriverEventAction::FileRenamed => Some(Action::FileRenamed),
             av_ipc::DriverEventAction::FileDeleted => Some(Action::FileDeleted),
             av_ipc::DriverEventAction::RegistryChanged => Some(Action::RegistryChanged),
+            av_ipc::DriverEventAction::ProcessAccessDenied => Some(Action::ProcessAccessDenied),
             av_ipc::DriverEventAction::Unrecognised { .. } => None,
         }
     }
@@ -145,6 +148,7 @@ impl Action {
             Action::FileRenamed => "file_renamed",
             Action::FileDeleted => "file_deleted",
             Action::RegistryChanged => "registry_changed",
+            Action::ProcessAccessDenied => "process_access_denied",
         }
     }
 }

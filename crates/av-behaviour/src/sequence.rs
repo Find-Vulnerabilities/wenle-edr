@@ -235,6 +235,10 @@ fn action_class(action: Action) -> usize {
         Action::FileRenamed => 8,
         Action::FileDeleted => 9,
         Action::RegistryChanged => 10,
+        // A denied process-memory read is a refusal like WriteBlocked; keep
+        // the existing ten-slot feature width so the sequence model does not
+        // change shape for one new driver action.
+        Action::ProcessAccessDenied => 4,
     }
 }
 

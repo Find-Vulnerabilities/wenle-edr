@@ -1,4 +1,4 @@
-# Wenle AV behaviour rules.
+﻿# Wenle AV behaviour rules.
 #
 # These are evaluated over the driver's event stream, not over file bytes:
 # `subject` and `action` say which stream, `path_*` and `detail` narrow the
@@ -38,7 +38,7 @@ path_suffix = [
 ]
 # Measured on the host on 2026-10-19 at 15:57 and again at 16:00: Steam's
 # updater renamed `C:\Program Files (x86)\Steam\libx264-142.dll` to
-# `libx264-142.dll.crypt` — the name Steam ships its DRM-encrypted decoder
+# `libx264-142.dll.crypt` â€” the name Steam ships its DRM-encrypted decoder
 # under, with the matching `.md5` beside it since 2026-07-02. One file, so one
 # path, and not the whole Steam install: a `.crypt` file anywhere else still
 # fires.
@@ -75,34 +75,34 @@ action = ["file_renamed"]
 # 2026-10-19 while the driver was loaded: every entry below produced a warning
 # about a machine with nothing wrong with it.
 #
-#   …\AppData\Local\Comms\Unistore\…     UnistoreSvc's own rewrite
-#   …\Windows\AppCompat\Programs\…       the compatibility inventory
-#   …\Windows\Prefetch\…                 prefetch rotation
-#   …\Windows\System32\SRU\…             the resource-usage log window
-#   …\System32\config\systemprofile\…    the service account's cache
-#   …\EBWebView\…                        an application's embedded browser cache
-#   …\Code Cache\…, …\GrShaderCache\…    the browsers' caches
-#   …\CacheStorage\…, …\CryptnetUrlCache\, …\DataReporting\
-#   …\User Data\System Profile\…         Chrome's rewrite of `Secure Preferences`
-#   …\discount_infos_db\…                the browsers' price-tracking database
-#   …\AppData\Roaming\Surfshark\…        a VPN's log rotation
-#   …\AppData\Roaming\.minecraft\…       the launcher's staging cache
-#   …\AppData\LocalLow\SogouPY\…         an input method's data
-#   …\Program Files (x86)\Steam\…        a platform update's own files
-#   …\AppData\Local\Steam\…              the platform's embedded-browser cache
-#   …\AppData\Local\Programs\…           a per-user installer's own files
+#   â€¦\AppData\Local\Comms\Unistore\â€¦     UnistoreSvc's own rewrite
+#   â€¦\Windows\AppCompat\Programs\â€¦       the compatibility inventory
+#   â€¦\Windows\Prefetch\â€¦                 prefetch rotation
+#   â€¦\Windows\System32\SRU\â€¦             the resource-usage log window
+#   â€¦\System32\config\systemprofile\â€¦    the service account's cache
+#   â€¦\EBWebView\â€¦                        an application's embedded browser cache
+#   â€¦\Code Cache\â€¦, â€¦\GrShaderCache\â€¦    the browsers' caches
+#   â€¦\CacheStorage\â€¦, â€¦\CryptnetUrlCache\, â€¦\DataReporting\
+#   â€¦\User Data\System Profile\â€¦         Chrome's rewrite of `Secure Preferences`
+#   â€¦\discount_infos_db\â€¦                the browsers' price-tracking database
+#   â€¦\AppData\Roaming\Surfshark\â€¦        a VPN's log rotation
+#   â€¦\AppData\Roaming\.minecraft\â€¦       the launcher's staging cache
+#   â€¦\AppData\LocalLow\SogouPY\â€¦         an input method's data
+#   â€¦\Program Files (x86)\Steam\â€¦        a platform update's own files
+#   â€¦\AppData\Local\Steam\â€¦              the platform's embedded-browser cache
+#   â€¦\AppData\Local\Programs\â€¦           a per-user installer's own files
 #
 # The last line is the measurement of 2026-10-19 17:08: Inno Setup, installed
 # per-user by winget, renamed its language files in bulk while it unpacked
 # itself into `%LOCALAPPDATA%\Programs\Inno Setup 6`. Every per-user installer
-# writes and renames its files there — Obsidian does the same at 17:15 when it
-# removes itself — so the tree is excluded, while `C:\Program Files` stays
+# writes and renames its files there â€” Obsidian does the same at 17:15 when it
+# removes itself â€” so the tree is excluded, while `C:\Program Files` stays
 # reported except for Steam.
 #
 # These are trees, not processes: the same sweep in a user's documents, on the
 # Desktop, in Downloads or in %TEMP% still fires. The development toolchain's
 # own trees (`target\debug`, `target\release`, `.claude\plugins\cache`) are
-# deliberately absent — they were measured, but they say "this machine builds
+# deliberately absent â€” they were measured, but they say "this machine builds
 # software", not "Windows churns here".
 path_excludes = [
     "\\appdata\\local\\comms\\", "\\windows\\appcompat\\programs\\",
@@ -125,7 +125,7 @@ path_excludes = [
 #
 # The actor, not the tree. An uninstaller removing the product it was installed
 # to remove renames that product's files in bulk, and the path cannot say so:
-# `C:\Program Files\Audacity\…` is the same path whether the user is removing
+# `C:\Program Files\Audacity\â€¦` is the same path whether the user is removing
 # Audacity or something is sweeping it. Measured on the host on 2026-10-19 from
 # 17:03 to 18:16 over twenty-two install and uninstall pairs driven through
 # winget: Windows Installer's `msiexec.exe` (Audacity, Zoom, LibreOffice,
@@ -166,7 +166,7 @@ action = ["file_deleted"]
 # Defender's scan history store. Measured on 2026-10-19 at 13:56:00 while the
 # behaviour fixture was being run in the test VM: Defender's own maintenance
 # deleted twenty-five files under
-# `C:\ProgramData\Microsoft\Windows Defender\Scans\History\Store\…` in half a
+# `C:\ProgramData\Microsoft\Windows Defender\Scans\History\Store\â€¦` in half a
 # minute, and the rule warned about a healthy machine a minute after the
 # fixture had finished. The store is rotated and pruned by design, so its
 # volume says nothing about the process pruning it. The exclusion is the
@@ -177,29 +177,29 @@ action = ["file_deleted"]
 # driver loaded. Each line is a site where a healthy machine deleted
 # twenty-five files in half a minute:
 #
-#   …\AppData\Local\Comms\Volatile\POOM\…   UnistoreSvc's own rewrite
-#   C:\$Extend\$Deleted\…                    the NTFS delete queue, not files
-#   …\Windows\AppCompat\Programs\…           the compatibility inventory
-#   …\Windows\Prefetch\…                     prefetch rotation
-#   …\Windows\System32\SRU\…                 the resource-usage log window
-#   …\System32\config\systemprofile\…        the service account's cache
-#   …\D3DSCache\…                            the shader cache
-#   …\EBWebView\…, …\Code Cache\…            browser and WebView2 caches
-#   …\GrShaderCache\…, …\CacheStorage\…
-#   …\CryptnetUrlCache\, …\OneDrive\logs\…   caches and log rotation
-#   …\AppData\Roaming\Surfshark\…            a VPN's log rotation
-#   …\AppData\Roaming\.minecraft\…           the launcher's staging cache
-#   …\AppData\LocalLow\SogouPY\…             an input method's data
-#   …\Mozilla\Firefox\Profiles\…\cache2\…    Firefox's cache rotation
-#   …\Program Files (x86)\Steam\…            a platform update deleting `.old`
-#   …\AppData\Local\Steam\htmlcache\…        its embedded-browser cache
-#   …\Program Files\WindowsApps\Deleted\…   a package update removing the old copy
-#   …\ProgramData\Microsoft\Windows\AppRepository\Packages\…
+#   â€¦\AppData\Local\Comms\Volatile\POOM\â€¦   UnistoreSvc's own rewrite
+#   C:\$Extend\$Deleted\â€¦                    the NTFS delete queue, not files
+#   â€¦\Windows\AppCompat\Programs\â€¦           the compatibility inventory
+#   â€¦\Windows\Prefetch\â€¦                     prefetch rotation
+#   â€¦\Windows\System32\SRU\â€¦                 the resource-usage log window
+#   â€¦\System32\config\systemprofile\â€¦        the service account's cache
+#   â€¦\D3DSCache\â€¦                            the shader cache
+#   â€¦\EBWebView\â€¦, â€¦\Code Cache\â€¦            browser and WebView2 caches
+#   â€¦\GrShaderCache\â€¦, â€¦\CacheStorage\â€¦
+#   â€¦\CryptnetUrlCache\, â€¦\OneDrive\logs\â€¦   caches and log rotation
+#   â€¦\AppData\Roaming\Surfshark\â€¦            a VPN's log rotation
+#   â€¦\AppData\Roaming\.minecraft\â€¦           the launcher's staging cache
+#   â€¦\AppData\LocalLow\SogouPY\â€¦             an input method's data
+#   â€¦\Mozilla\Firefox\Profiles\â€¦\cache2\â€¦    Firefox's cache rotation
+#   â€¦\Program Files (x86)\Steam\â€¦            a platform update deleting `.old`
+#   â€¦\AppData\Local\Steam\htmlcache\â€¦        its embedded-browser cache
+#   â€¦\Program Files\WindowsApps\Deleted\â€¦   a package update removing the old copy
+#   â€¦\ProgramData\Microsoft\Windows\AppRepository\Packages\â€¦
 #                                            the package repository's own record
-#   C:\Config.Msi\…                          an MSI's rollback file
-#   …\AppData\Local\Programs\…               a per-user installer's own files
-#   …\AppData\Local\PowerToys\…              a program removing itself
-#   …\AppData\Local\Temp\ns*.tmp\…           an NSIS installer unpacking
+#   C:\Config.Msi\â€¦                          an MSI's rollback file
+#   â€¦\AppData\Local\Programs\â€¦               a per-user installer's own files
+#   â€¦\AppData\Local\PowerToys\â€¦              a program removing itself
+#   â€¦\AppData\Local\Temp\ns*.tmp\â€¦           an NSIS installer unpacking
 #
 # The last six are the measurement of 2026-10-19, 17:03 to 17:16, from eight
 # installations and uninstalls driven through winget while the driver was
@@ -210,15 +210,15 @@ action = ["file_deleted"]
 #
 # Beyond the table, the 17:26 to 18:16 measurement of the same day added three
 # trees: the font cache rotating `FontCache-Obsolete-*.dat` under
-# `…\ServiceProfiles\LocalService\AppData\Local\FontCache\`, the
-# application-impact store under `…\Windows\AppCompat\AIDD\`, and WhatsApp's
+# `â€¦\ServiceProfiles\LocalService\AppData\Local\FontCache\`, the
+# application-impact store under `â€¦\Windows\AppCompat\AIDD\`, and WhatsApp's
 # WebView2 profile (already covered by `\ebwebview\`).
 #
 # Program Files is deliberately absent from the tree list: an uninstaller
 # deleting its own install directory is the one item in the measurement that no
 # path can separate from something worth reporting. It is separated by actor
 # instead, below. Steam is the exception because its updater deletes its own
-# files on a schedule — measured at 15:57, 15:58 and 16:01 on 2026-10-19 — and
+# files on a schedule â€” measured at 15:57, 15:58 and 16:01 on 2026-10-19 â€” and
 # a warning on every update is a warning nobody reads.
 path_excludes = [
     "\\programdata\\microsoft\\windows defender\\scans\\history\\",
@@ -237,8 +237,8 @@ path_excludes = [
     "\\appdata\\local\\powertoys\\", "\\appdata\\local\\temp\\ns",
     "\\fontcache\\", "\\windows\\appcompat\\aidd\\", "\\temp\\7zs",
     # Measured in the test VM on 2026-11-02: Windows' own servicing emptied
-    # `C:\Windows\CbsTemp\…` (twenty-five files in thirty seconds, one warning)
-    # and Defender pruned `…\Windows Defender\Support\…` the same way a minute
+    # `C:\Windows\CbsTemp\â€¦` (twenty-five files in thirty seconds, one warning)
+    # and Defender pruned `â€¦\Windows Defender\Support\â€¦` the same way a minute
     # later. Both are the machine maintaining itself, and the second is a
     # different subtree from the scan history the entry above already covers --
     # `Support` is where its tracing writes, not where its detections are kept.
@@ -246,7 +246,7 @@ path_excludes = [
 ]
 # The actor, not the tree. An uninstaller removing the product it was installed
 # to remove deletes that product's files in bulk, and the path cannot say so:
-# `C:\Program Files\Zoom\…` is the same path whether the user is removing Zoom
+# `C:\Program Files\Zoom\â€¦` is the same path whether the user is removing Zoom
 # or something is sweeping it. Measured on the host on 2026-10-19 from 17:03 to
 # 18:16 over twenty-two install and uninstall pairs driven through winget:
 # Windows Installer's `msiexec.exe` (Audacity, Zoom, LibreOffice, Thunderbird),
@@ -288,8 +288,8 @@ path_suffix = [
 ]
 # The extension list is not enough to say "documents": a program's own `.png`
 # artwork and `.txt` licence carry the same suffixes, and installing and
-# removing software renames them in bulk. So the rule asks a second question —
-# *whose* documents — and only a user's document roots answer it: the profile's
+# removing software renames them in bulk. So the rule asks a second question â€”
+# *whose* documents â€” and only a user's document roots answer it: the profile's
 # Documents, Desktop, Pictures, Videos, Music and Downloads, and a synced
 # library (OneDrive, Dropbox, Google Drive, iCloud Drive) wherever it is
 # mounted. A custom folder (`D:\Files\`) is not on the list deliberately: the
@@ -324,8 +324,8 @@ path_suffix = [
 ]
 # The same document-root question as BEH-0005, for the same measured reason.
 # Measured on 2026-10-19 at 17:03 and 17:16: a winget source update and a
-# PowerToys uninstall removed package artwork (`…\Assets\…\*.png`) under
-# `C:\Program Files\WindowsApps\Deleted\…`, and a GIMP and Joplin uninstall
+# PowerToys uninstall removed package artwork (`â€¦\Assets\â€¦\*.png`) under
+# `C:\Program Files\WindowsApps\Deleted\â€¦`, and a GIMP and Joplin uninstall
 # deleted their own `.txt` and `.png` files. None of those is a person's
 # document; the same fifteen in Pictures still fire.
 path_contains = [
@@ -375,11 +375,11 @@ path_suffix = [".exe", ".dll", ".sys"]
 # The persistence rules below are the ones that could finally tell two writes
 # apart, and each is narrowed to what the data has to say: an autostart entry in
 # a directory an unprivileged user can write to is the signal, and
-# `C:\Program Files\…`, which is what every ordinary installer writes, is not.
+# `C:\Program Files\â€¦`, which is what every ordinary installer writes, is not.
 #
 # The narrowing is a *measurement gap made into a rule*: until this build the
 # driver never carried a value, so the host rounds could not say which values
-# are ordinary — only that the rules fired on every install. The VM run from
+# are ordinary â€” only that the rules fired on every install. The VM run from
 # 2026-10-19 onwards is the measurement for these, and any value a rule here
 # still reports on a healthy machine belongs in a `value_excludes` entry rather
 # than in a wider threshold.
@@ -482,8 +482,8 @@ path_contains = ["\\image file execution options\\"]
 # Execution Options was the whole condition before, and a healthy machine fills
 # that tree with values that have nothing to do with hijacking a program:
 # measured on the host on 2026-10-19 at 14:41:32, Defender's own maintenance
-# wrote `…\DefenderAgentScan.exe\MitigationOptions` — the exploit-protection
-# setting — and earlier Notepad3 set `…\notepad.exe\UseFilter` to install
+# wrote `â€¦\DefenderAgentScan.exe\MitigationOptions` â€” the exploit-protection
+# setting â€” and earlier Notepad3 set `â€¦\notepad.exe\UseFilter` to install
 # itself as notepad. Both warned. `Debugger` is what the rule is named for and
 # what a copy of a system binary is pointed at, so the value name is the
 # condition; the other values in the tree are another rule's business, not
@@ -760,15 +760,15 @@ detail = ["registry_key_deleted"]
 # The application (AppContainer) hive is where Windows' own app-container
 # bookkeeping lives and it is created and deleted constantly: measured in the
 # test VM on 2026-10-18, `svchost.exe` deleted thirty keys under
-# `\REGISTRY\A\{…}\WorkItems\{…}` in half a minute and this rule warned about a
+# `\REGISTRY\A\{â€¦}\WorkItems\{â€¦}` in half a minute and this rule warned about a
 # healthy machine. Excluded rather than raising the count, because the hive's
 # volume is not evidence of anything.
 #
 # The second exclusion is the per-user service instances. Windows creates one
-# key per per-user service under `…\ControlSet001\Services\<name>_<hex>` at
+# key per per-user service under `â€¦\ControlSet001\Services\<name>_<hex>` at
 # logon and deletes the instance key's subkeys when the session ends. Measured
 # in the test VM on 2026-10-19: twenty-four instances carrying twenty-four
-# `Security` and six `TriggerInfo` subkeys — exactly thirty deletes, this rule's
+# `Security` and six `TriggerInfo` subkeys â€” exactly thirty deletes, this rule's
 # whole threshold, at every boot on a healthy machine. The underscore marks an
 # instance name, and the names cannot be listed in advance (Windows adds
 # services between versions), so the wildcard form excludes the instance's
@@ -779,20 +779,20 @@ detail = ["registry_key_deleted"]
 # its scopes' path lists in bulk: measured in the test VM on 2026-10-19,
 # `SearchIndexer` deleted thirty keys under
 # `\REGISTRY\MACHINE\SOFTWARE\Microsoft\Windows Search\Gather\Windows\SystemIndex\
-# Sites\LocalHost\Paths\…` at a session end. The tree exists to be rewritten,
+# Sites\LocalHost\Paths\â€¦` at a session end. The tree exists to be rewritten,
 # so its volume says nothing about the process that rewrites it.
 #
 # The last three are the host measurement of 2026-10-19 between 15:11 and
 # 15:41. `svchost` deleted thirty Windows Error Reporting `TermReason` keys,
 # the network stack deleted a disconnected interface's `Properties`, and an
-# installer deleted thirty `Installer\UserData\…\Components` entries as it
+# installer deleted thirty `Installer\UserData\â€¦\Components` entries as it
 # unregistered itself. All three trees are scratch space the owning component
 # rewrites; their volume says nothing about the process rewriting them.
 #
 # The state repository is the 17:03 and 17:16 measurement of the eight-app
 # installation round: installing and removing an AppX package (winget's own
 # source, PowerToys' sparse package) made Windows delete thirty entries under
-# `…\CurrentVersion\AppModel\StateRepository\Cache\…`, twice. It is the
+# `â€¦\CurrentVersion\AppModel\StateRepository\Cache\â€¦`, twice. It is the
 # database of per-user app state, not configuration anyone is defending.
 path_excludes = [
     "\\registry\\a\\",
@@ -806,8 +806,8 @@ path_excludes = [
 # The actor, as in BEH-0003 and BEH-0004. Measured on the host on 2026-10-19,
 # 17:03 to 18:16: as each of twenty-two packages was installed or removed,
 # `msiexec.exe`, Inno Setup's `unins000.exe`, NSIS's `Un_A.exe` and Squirrel's
-# `update.exe` deleted thirty or more keys — COM registrations under
-# `HKEY_CLASSES_ROOT`, file associations, the product's own tree — which is
+# `update.exe` deleted thirty or more keys â€” COM registrations under
+# `HKEY_CLASSES_ROOT`, file associations, the product's own tree â€” which is
 # exactly what the rule is for and exactly what an uninstall is. The remaining
 # warnings in the round were all of this shape; a process with none of these
 # names deleting thirty keys is still reported.
@@ -1633,3 +1633,15 @@ action = ["process_started"]
 # sentence: an HTML host was handed something to execute.
 path_suffix = ["\\mshta.exe"]
 command_line_contains = ["http", "javascript:", "vbscript:"]
+[[rule]]
+id = "BEH-0071"
+name = "LSASS memory read denied"
+description = "A process tried to open lsass.exe with PROCESS_VM_READ; the handle was reduced and the attempt was refused."
+severity = "critical"
+precision = "exact"
+response = "report"
+score = 80
+subject = "process"
+action = ["process_access_denied"]
+path_suffix = ["lsass.exe"]
+

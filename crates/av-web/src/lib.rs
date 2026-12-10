@@ -94,6 +94,10 @@ pub struct PageFeatures {
 pub struct PageAiModel {
     #[serde(default = "default_page_ai_threshold")]
     pub threshold: f32,
+    /// Feature indices whose novelty is risk-relevant. Ordinary layout variance
+    /// (scripts, iframes, redirects) is excluded from the single-feature score.
+    #[serde(default)]
+    pub risk_indices: Vec<usize>,
     /// For each of the 20 features, the presence values seen in benign pages.
     #[serde(default)]
     pub single_seen: Vec<Vec<u8>>,
@@ -125,6 +129,9 @@ impl PageAiModel {
             .collect();
         let mut single = 0.0;
         for (index, value) in presence.iter().enumerate() {
+            if !self.risk_indices.is_empty() && !self.risk_indices.contains(&index) {
+                continue;
+            }
             if self
                 .single_seen
                 .get(index)
@@ -132,6 +139,16 @@ impl PageAiModel {
             {
                 single += 1.0;
             }
+        }
+        // Presence quantization loses magnitude. A popup burst is high-risk
+        // even when "a popup happened" was seen on a benign page, so the count
+        // threshold remains part of the AI signal.
+        let mut high_risk = if features.popup_count >= 5 { 1.0 } else { 0.0 };
+        if features.eval_atob > 0
+            && features.document_write_unescape > 0
+            && features.hidden_cross_origin > 0
+        {
+            high_risk += 1.0;
         }
         let mut pair = 0.0;
         for item in &self.pairs {
@@ -143,7 +160,7 @@ impl PageAiModel {
                 pair += 1.0;
             }
         }
-        single + 0.5 * pair
+        single + 0.5 * pair + high_risk
     }
 }
 
@@ -529,6 +546,7 @@ mod tests {
         page.crypto_mining = 1;
         let model = PageAiModel {
             threshold: 1.0,
+            risk_indices: vec![],
             single_seen: vec![vec![0]; 20],
             pairs: vec![],
         };

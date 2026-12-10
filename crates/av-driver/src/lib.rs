@@ -3402,6 +3402,59 @@ unsafe fn protect_handle(
     // read and dropped inside this function, so nothing outlives the reference
     // the object manager holds.
     let field = unsafe { core::slice::from_raw_parts(name, IMAGE_NAME_BYTES) };
+
+    // LSASS is a credential store. Reduce a PROCESS_VM_READ handle before the
+    // access check grants it, then report the refusal to the service so the
+    // behaviour rule has an event to name. The handle is not rejected (a
+    // removal-only callback cannot reject); it is granted without the right
+    // that ReadProcessMemory needs.
+    if named_image(field, b"lsass.exe") {
+        let caller = unsafe { wdk_sys::ntddk::IoGetCurrentProcess() };
+        if caller != process {
+            let caller_name =
+                unsafe { flt::PsGetProcessImageFileName(caller.cast::<c_void>()) };
+            let caller_is_ours = !caller_name.is_null()
+                && unsafe {
+                    is_our_image(core::slice::from_raw_parts(caller_name, IMAGE_NAME_BYTES))
+                };
+            if !caller_is_ours && !info.Parameters.is_null() {
+                // SAFETY: the create arm is live for the operation checked at
+                // the top of this function; this callback is its only writer.
+                let create = unsafe { &mut (*info.Parameters).CreateHandleInformation };
+                const PROCESS_VM_READ: u32 = 0x0010;
+                let requested = create.DesiredAccess;
+                if requested & PROCESS_VM_READ != 0 {
+                    create.DesiredAccess &= !PROCESS_VM_READ;
+                    let mut path = [0u16; 10];
+                    let mut units = 0usize;
+                    for unit in "lsass.exe".encode_utf16() {
+                        if units < path.len() {
+                            path[units] = unit;
+                            units += 1;
+                        }
+                    }
+                    let sequence = NEXT_EVENT_SEQUENCE.fetch_add(1, Ordering::Relaxed);
+                    unsafe {
+                        send_event(
+                            sequence,
+                            interrupt_time_100ns(),
+                            SubjectKind::Process,
+                            EventAction::ProcessAccessDenied,
+                            flt::PsGetCurrentProcessId() as usize as u32,
+                            0,
+                            requested,
+                            &path[..units],
+                            &[],
+                            0,
+                            false,
+                        );
+                    }
+                }
+            }
+        }
+        return OB_PREOP_SUCCESS;
+    }
+
     if !is_our_image(field) {
         return OB_PREOP_SUCCESS;
     }

@@ -188,6 +188,10 @@ pub enum EventAction {
     /// with an elevated privilege, and refusing a registry write from a
     /// security product is how a machine stops booting.
     RegistryChanged,
+    /// An attempt to open a process with `PROCESS_VM_READ` was reduced to a
+    /// handle without that right. `path` is the target image, `process_id` is
+    /// the caller, and `detail` carries the original desired access.
+    ProcessAccessDenied,
 }
 
 impl EventAction {
@@ -213,6 +217,8 @@ impl EventAction {
     pub const WIRE_FILE_DELETED: u32 = 10;
     /// A registry key or value changed.
     pub const WIRE_REGISTRY_CHANGED: u32 = 11;
+    /// A process memory-read handle was denied or stripped.
+    pub const WIRE_PROCESS_ACCESS_DENIED: u32 = 12;
 
     /// The `detail` of [`EventAction::RegistryChanged`] for a key being created.
     pub const REGISTRY_KEY_CREATED: u32 = 1;
@@ -240,6 +246,7 @@ impl EventAction {
             EventAction::FileRenamed => Self::WIRE_FILE_RENAMED,
             EventAction::FileDeleted => Self::WIRE_FILE_DELETED,
             EventAction::RegistryChanged => Self::WIRE_REGISTRY_CHANGED,
+            EventAction::ProcessAccessDenied => Self::WIRE_PROCESS_ACCESS_DENIED,
         }
     }
 
@@ -257,6 +264,7 @@ impl EventAction {
             Self::WIRE_FILE_RENAMED => Some(EventAction::FileRenamed),
             Self::WIRE_FILE_DELETED => Some(EventAction::FileDeleted),
             Self::WIRE_REGISTRY_CHANGED => Some(EventAction::RegistryChanged),
+            Self::WIRE_PROCESS_ACCESS_DENIED => Some(EventAction::ProcessAccessDenied),
             _ => None,
         }
     }
@@ -271,7 +279,9 @@ impl EventAction {
     pub const fn is_blocking_event(self) -> bool {
         matches!(
             self,
-            EventAction::ExecutionBlocked | EventAction::WriteBlocked
+            EventAction::ExecutionBlocked
+                | EventAction::WriteBlocked
+                | EventAction::ProcessAccessDenied
         )
     }
 
