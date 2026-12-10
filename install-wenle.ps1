@@ -283,8 +283,25 @@ function Show-Status {
     if ($verify) { Write-Log ("integrity: " + $verify) }
 }
 
+function Protect-ConfigurationAcl {
+    $config = Join-Path $DataDir 'config.toml'
+    if (-not (Test-Path $config)) { return }
+    # SIDs, not names: the machine's Administrators/Users groups are localised.
+    # SYSTEM is the service account and is the only writer; the driver has a
+    # second write gate for the same path, for the case where an administrator
+    # takes the file over.
+    & icacls.exe $config /inheritance:r /grant:r `
+        '*S-1-5-18:(F)' '*S-1-5-32-544:(RX)' '*S-1-5-32-545:(RX)' | Out-Null
+    if ($LASTEXITCODE -ne 0) {
+        Write-Log 'config ACL could not be tightened' 'WARN'
+    } else {
+        Write-Log 'configuration ACL restricted to SYSTEM write'
+    }
+}
+
 function Complete-Install {
     param([hashtable]$State)
+    Protect-ConfigurationAcl
     $State.stage = 'complete'
     $State.completed_at = (Get-Date).ToString('o')
     Save-State $State

@@ -2249,6 +2249,16 @@ unsafe extern "system" fn create_pre_operation(
                     unsafe { refuse(data, STATUS_ACCESS_DENIED) };
                     return FLT_PREOP_COMPLETE;
                 }
+                // The configuration is instructions the service executes as
+                // SYSTEM. An editor or a script that can write it can turn
+                // real-time protection off without touching a binary. Only the
+                // product's own images may change it; the file ACL is the
+                // second layer, and neither is claimed against kernel/offline.
+                if units > 0 && is_config_file(&dos[..units]) {
+                    bump(C_BLOCKED_WRITES);
+                    unsafe { refuse(data, STATUS_ACCESS_DENIED) };
+                    return FLT_PREOP_COMPLETE;
+                }
             if units > 0 && gate_matches(&dos[..units]) {
                 bump(C_BLOCKED_WRITES);
                 // SAFETY: `data` is the callback's own data pointer; completing
@@ -2563,8 +2573,8 @@ unsafe extern "system" fn write_pre_operation(
     let mut dos = [0u16; MAX_PATH_UNITS];
     // SAFETY: `data` is the callback's own data pointer, and this is an
     // `APC_LEVEL` or lower context -- checked just above.
-    let matched = match unsafe { operation_file_dos_path(data, &mut dos) } {
-        Some(units) => gate_matches(&dos[..units]),
+    let units = match unsafe { operation_file_dos_path(data, &mut dos) } {
+        Some(units) => units,
         // A write whose name could not be had is a write this driver cannot
         // decide about, and there is no counter for it: `C_OVERSIZE_PATH` means
         // the path did not fit the protocol's buffer and `C_UNRESOLVED_VOLUME`
@@ -2573,8 +2583,14 @@ unsafe extern "system" fn write_pre_operation(
         // covers a volume with no DOS name, which cannot match a directory the
         // service named by drive letter, so there is nothing to compare and
         // nothing to count a second time either.
-        None => false,
+        None => return FLT_PREOP_SUCCESS_WITH_CALLBACK,
     };
+    if units > 0 && is_config_file(&dos[..units]) && !caller_is_ours() {
+        bump(C_BLOCKED_WRITES);
+        unsafe { refuse(data, STATUS_ACCESS_DENIED) };
+        return FLT_PREOP_COMPLETE;
+    }
+    let matched = units > 0 && gate_matches(&dos[..units]);
 
     if !matched {
         return FLT_PREOP_SUCCESS_WITH_CALLBACK;
@@ -3147,6 +3163,16 @@ fn ends_with_ascii_ci(path: &[u16], suffix: &str) -> bool {
         let unit = path[start + index];
         unit <= 0x7f && (unit as u8).to_ascii_lowercase() == *expected
     })
+}
+
+/// The configuration file under the default data directory.
+///
+/// The service is the only writer; its data directory is not on the wire, so
+/// this is the default layout rather than a caller-supplied path. A custom
+/// `--data-dir` install is outside this arm and is documented as such rather
+/// than guessed at from a suffix that would also match somebody else's tree.
+fn is_config_file(path: &[u16]) -> bool {
+    contains_ascii_ci(path, r"\programdata\wenleav\config.toml")
 }
 
 fn contains_ascii_ci(path: &[u16], needle: &str) -> bool {
