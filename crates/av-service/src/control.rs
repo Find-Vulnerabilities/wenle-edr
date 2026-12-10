@@ -142,6 +142,16 @@ pub fn serve(mut host: Host, stop: &AtomicBool) -> Result<Host, ServiceError> {
     // take over, reaches the loop below in the state its user asked for, with the
     // reason reported rather than implied.
     host.start_realtime();
+    // The two protections above answer the driver and the filesystem first;
+    // the ACL walk and the manifest checker are expensive and must not delay
+    // them during the logon window. Idempotent, and the console path calls the
+    // same method.
+    let protection = std::time::Instant::now();
+    host.apply_self_protection();
+    log::info!(
+        "startup: self-protection applied in {:?}",
+        protection.elapsed()
+    );
     serve_on(host, stop, PIPE_NAME)
 }
 

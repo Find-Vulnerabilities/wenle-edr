@@ -823,6 +823,7 @@ dependencies = [
  "memchr",
  "memmap2",
  "once_cell",
+ "rayon",
  "regex",
  "regex-syntax",
  "serde",

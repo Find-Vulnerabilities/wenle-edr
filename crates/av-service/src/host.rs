@@ -688,22 +688,17 @@ impl Host {
         crate::decoy::start(paths.data_dir.clone());
         crate::network::start(paths.data_dir.clone());
     crate::disk_guard::start(paths.data_dir.clone());
-        // First, before the rule database is read and before anything is opened
-        // in the product's own directories: this is the step that closes the
-        // process's DACL, and every later step is one an attacker would rather
-        // it did not reach. See `crate::selfprotect` — including why a cargo
-        // build tree is skipped entirely, which is the reason a developer's
-        // `--console` run is not hardened.
-        let self_protection = selfprotect::apply(&paths);
+        // The product's own ACL is applied by `apply_self_protection` below,
+        // not here. Doing it first made the driver's decision port and the
+        // filesystem watcher wait for the ACL walk, which on a large install is
+        // measured in seconds -- exactly the window in which a user launches
+        // the first program after logon. The driver's own image protection is
+        // already active, and the product tree is still covered by that while
+        // this process finishes starting.
+        let startup = std::time::Instant::now();
         let engine = engine::load(&paths, &loaded.config.scanning);
+        log::info!("startup: scan engine loaded in {:?}", startup.elapsed());
         let mut host = Self::open_with(paths, loaded, engine)?;
-        host.self_protection = Some(self_protection);
-        // Last, and on a thread of its own: the first thing the checker does is
-        // the expensive manifest pass, which hashes every product file, and doing
-        // that here would delay startup by the same tens of megabytes of reading
-        // the engine has just done. See `crate::tamper` for the two passes, and
-        // for why the cheap one is what `protection.tamper_resistance` turns on.
-        host.start_tamper();
 
         // Started here and not in `open_with`, and the split is the same one
         // `crate::control::serve` and `crate::control::serve_on` make: a test
@@ -1293,6 +1288,26 @@ impl Host {
                 message
             }
         }
+    }
+
+    /// Close the process and product-file DACLs, then start the tamper checker.
+    ///
+    /// Deliberately not part of [`Host::open`] any more: that made the driver's
+    /// decision port and the filesystem watcher wait for an ACL walk measured in
+    /// seconds on a large install. The production control loop calls this after
+    /// `start_realtime`, so the two protections that answer a user's first
+    /// program launch are live before the ACL work begins. Idempotent, so a
+    /// second call (the console path and a test both reach it) does nothing.
+    pub fn apply_self_protection(&mut self) {
+        if self.self_protection.is_some() {
+            return;
+        }
+        self.self_protection = Some(selfprotect::apply(&self.paths));
+        // Last, and on a thread of its own: the first thing the checker does is
+        // the expensive manifest pass, which hashes every product file. Doing
+        // that before the driver port and watcher were live was the same delay
+        // in a different place.
+        self.start_tamper();
     }
 
     /// Start the client that answers the driver's decision port.

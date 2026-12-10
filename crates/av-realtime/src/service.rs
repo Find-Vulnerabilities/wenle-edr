@@ -57,7 +57,7 @@ use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
-use std::time::{Duration, Instant};
+use std::time::{Duration, Instant, SystemTime};
 
 use crossbeam_channel::{select, Receiver, Sender};
 
@@ -738,6 +738,67 @@ struct TreeOutcome {
     findings: Vec<Finding>,
 }
 
+/// Scan files written in the window before the watcher was armed.
+///
+/// `ReadDirectoryChangesW` reports only changes after it is issued. The service
+/// spends seconds loading its rules before it reaches this loop, and a file a
+/// user downloads during that window would otherwise be invisible to the
+/// watcher for its whole life. The full scan still owns the existing tree; this
+/// pass is deliberately bounded to recently modified files, so a boot does not
+/// turn into a scan of every old file in `Downloads`.
+fn catch_up(
+    plan: &WatchPlan,
+    scanner: &mut Scanner<'_>,
+    stats: &mut ServiceStats,
+    out: &Sender<RealtimeEvent>,
+    stop: &AtomicBool,
+) {
+    const WINDOW: Duration = Duration::from_secs(5 * 60);
+    const LIMIT: usize = 512;
+    let Some(cutoff) = SystemTime::now().checked_sub(WINDOW) else {
+        return;
+    };
+    let mut examined = 0usize;
+    for root in &plan.roots {
+        for entry in walkdir::WalkDir::new(root)
+            .follow_links(false)
+            .max_depth(8)
+        {
+            if stop.load(Ordering::Relaxed) {
+                return;
+            }
+            let Ok(entry) = entry else { continue };
+            if !entry.file_type().is_file() {
+                continue;
+            }
+            let Ok(metadata) = entry.metadata() else {
+                continue;
+            };
+            let Ok(modified) = metadata.modified() else {
+                continue;
+            };
+            if modified < cutoff {
+                continue;
+            }
+            examined += 1;
+            if examined > LIMIT {
+                log::debug!(
+                    "the startup catch-up stopped at {LIMIT} recently modified files"
+                );
+                return;
+            }
+            if let Some(finding) =
+                scanner.file(entry.path(), Some(FileAction::Added), stats)
+            {
+                let _ = out.send(RealtimeEvent::Detected(finding));
+            }
+        }
+    }
+    if examined > 0 {
+        log::info!("realtime catch-up examined {examined} recently modified file(s)");
+    }
+}
+
 /// The scanning loop.
 ///
 /// Ends when the stop flag is set, or when every watch has ended, the channel has
@@ -752,6 +813,7 @@ fn run(
 ) -> ServiceStats {
     let mut debouncer = Debouncer::new(window);
     let mut stats = ServiceStats::default();
+    catch_up(plan, &mut scanner, &mut stats, out, stop);
     let mut disconnected = false;
 
     loop {

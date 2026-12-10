@@ -324,10 +324,41 @@ pub fn standard_paths() -> Vec<PathBuf> {
             push_unique(&mut out, folder);
         }
     }
+    // The registry's ProfileList is authoritative, but the service runs as
+    // LocalSystem and machine policy can deny it. In that case the process's
+    // own known folders are the system profile -- real, empty directories --
+    // and every file the person downloads is unwatched. `NTUSER.DAT` is what
+    // distinguishes a real profile from the Public and Default templates, and
+    // reading it needs no registry permission.
+    for profile in profile_directories_on_disk() {
+        for folder in av_integration::profiles::folders(&profile) {
+            push_unique(&mut out, folder);
+        }
+    }
     for root in removable_drive_roots() {
         push_unique(&mut out, root);
     }
     out
+}
+
+/// Local profile directories found from disk rather than the registry.
+///
+/// The profile list is the right primary source because a profile can be
+/// redirected anywhere. This is the fallback for the case where LocalSystem is
+/// denied that key: every real profile has an `NTUSER.DAT`, while `Public` and
+/// `Default` do not, so the fallback does not watch either template.
+fn profile_directories_on_disk() -> Vec<PathBuf> {
+    let users = std::env::var_os("SystemDrive")
+        .map(|drive| PathBuf::from(format!("{}\\Users", drive.to_string_lossy())))
+        .unwrap_or_else(|| PathBuf::from(r"C:\Users"));
+    let Ok(entries) = std::fs::read_dir(&users) else {
+        return Vec::new();
+    };
+    entries
+        .filter_map(|entry| entry.ok())
+        .map(|entry| entry.path())
+        .filter(|path| path.is_dir() && path.join("NTUSER.DAT").is_file())
+        .collect()
 }
 
 /// Add `candidate` unless something naming the same directory is already there.

@@ -35,6 +35,7 @@ use std::collections::BTreeMap;
 use std::path::Path;
 
 use av_core::{Platform, Severity, ThreatCategory, ThreatName, VerdictThresholds};
+use rayon::prelude::*;
 use serde::{Deserialize, Serialize};
 
 use crate::ast::{MetaValue, Rule, StringDef, StringValue};
@@ -1379,31 +1380,38 @@ impl RuleDatabase {
             .ok_or(DatabaseError::Truncated(bytes.len()))?;
 
         let image: DatabaseImage = bincode::deserialize(body)?;
-        let mut rules = Vec::with_capacity(image.rules.len());
-        // One cache for the whole file, for the same reason `compile` uses one:
-        // the expressions this corpus repeats are repeated across rules.
-        let mut regex_cache = RegexCache::default();
-        for rule in image.rules {
-            // Rebuilt here rather than stored, which is the trade this module's
-            // documentation is about.
-            let mut matchers = Vec::with_capacity(rule.defs.len());
-            for (slot, def) in rule.defs.iter().enumerate() {
-                if let Ok(compiled) = matcher::compile_with(def, slot as u32, &mut regex_cache) {
-                    matchers.push(compiled);
+        // Rebuilding the matchers is the expensive half of a load: the shipping
+        // corpus is ten thousand rules and the regex programs dominate. The
+        // rules are independent, so compile them in parallel; each worker gets
+        // its own cache, which trades some sharing of the corpus's repeated
+        // expressions for using every core instead of one. The order is the
+        // image's order because `into_par_iter` over a Vec is indexed.
+        let rules: Vec<CompiledRule> = image
+            .rules
+            .into_par_iter()
+            .map(|rule| {
+                let mut matchers = Vec::with_capacity(rule.defs.len());
+                let mut regex_cache = RegexCache::default();
+                for (slot, def) in rule.defs.iter().enumerate() {
+                    if let Ok(compiled) =
+                        matcher::compile_with(def, slot as u32, &mut regex_cache)
+                    {
+                        matchers.push(compiled);
+                    }
                 }
-            }
-            rules.push(CompiledRule {
-                name: rule.name,
-                corpus_index: rule.corpus_index,
-                private: rule.private,
-                global: rule.global,
-                tags: rule.tags,
-                metadata: rule.metadata,
-                program: rule.program,
-                defs: rule.defs,
-                matchers,
-            });
-        }
+                CompiledRule {
+                    name: rule.name,
+                    corpus_index: rule.corpus_index,
+                    private: rule.private,
+                    global: rule.global,
+                    tags: rule.tags,
+                    metadata: rule.metadata,
+                    program: rule.program,
+                    defs: rule.defs,
+                    matchers,
+                }
+            })
+            .collect();
         // The digest of the file is taken here, from the bytes that were
         // handed in, rather than by `load` — so that the two ways in produce
         // the same answer and a caller who read the file itself still gets a

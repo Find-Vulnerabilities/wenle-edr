@@ -146,7 +146,13 @@ pub fn database_path(paths: &AvPaths) -> Option<PathBuf> {
 
 /// Build the engine, catalog store and all.
 pub fn load(paths: &AvPaths, scanning: &ScanningConfig) -> Engine {
+    let started = std::time::Instant::now();
     let (catalog, catalog_status) = build_catalog(&paths.cache_dir);
+    log::info!(
+        "startup: catalog index in {:?} ({} catalogs)",
+        started.elapsed(),
+        catalog_status.read
+    );
     load_with(paths, scanning, catalog, catalog_status)
 }
 
@@ -162,6 +168,7 @@ pub fn load_with(
     catalog: Option<Arc<av_signatures::catalog::CatalogIndex>>,
     catalog_status: CatalogStatus,
 ) -> Engine {
+    let database_started = std::time::Instant::now();
     let (database, status, load_error) = match database_path(paths) {
         Some(path) => match RuleDatabase::load(&path) {
             Ok(database) => {
@@ -189,6 +196,11 @@ pub fn load_with(
             )),
         ),
     };
+    log::info!(
+        "startup: rule database in {:?} ({} rules)",
+        database_started.elapsed(),
+        status.as_ref().map_or(0, |status| status.rules)
+    );
     // Said here as well as in the status reply, and said at `error`: the status
     // reaches a window that is open and a log reaches whoever reads it later.
     // Measured on 2026-11-02 -- the test VM ran for an afternoon with no
@@ -202,8 +214,14 @@ pub fn load_with(
              compiled into this binary."
         );
     }
+    let build_started = std::time::Instant::now();
+    let engine = Arc::new(build(database, scanning, catalog, &paths.db_dir));
+    log::info!(
+        "startup: scan engine built in {:?}",
+        build_started.elapsed()
+    );
     Engine {
-        engine: Arc::new(build(database, scanning, catalog, &paths.db_dir)),
+        engine,
         database: status,
         load_error,
         catalog: catalog_status,
