@@ -1144,6 +1144,30 @@ command_line: None,
     }
 
     #[test]
+    fn a_denied_lsass_memory_handle_fires_the_lsass_rule() {
+        let mut engine = builtin().expect("the shipped rules parse");
+        let event = av_ipc::DriverEvent {
+            sequence: 1,
+            timestamp_100ns: 20_000 * TICKS_PER_SECOND,
+            action: av_ipc::DriverEventAction::ProcessAccessDenied,
+            subject: av_ipc::DriverSubject::Process,
+            path: Some(std::path::PathBuf::from("lsass.exe")),
+            process_id: 4242,
+            parent_process_id: 4,
+            thread_id: 0,
+            detail: 0x1010,
+            value: None,
+            command_line: None,
+            driver_state: None,
+        };
+        let findings = engine.observe_driver(&event);
+        assert!(
+            findings.iter().any(|finding| finding.rule_id == "BEH-0071"),
+            "LSASS handle denial did not fire BEH-0071: {findings:?}"
+        );
+    }
+
+    #[test]
     fn the_ransomware_extension_rule_ignores_steams_encrypted_decoder() {
         // Measured on the host on 2026-10-19 at 15:57 and 16:00. Steam ships
         // `libx264-142.dll.crypt` beside its `.md5` (both dated 2026-07-02),
