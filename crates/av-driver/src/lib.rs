@@ -3468,7 +3468,15 @@ unsafe fn protect_handle(
         return OB_PREOP_SUCCESS;
     }
 
-    if !is_our_image(field) {
+    // Only the service carries the handle protection. The other product images
+    // (GUI, CLI, the emulator helper) are created through UAC or the Task
+    // Scheduler, which create them suspended and then need
+    // PROCESS_SUSPEND_RESUME to finish the launch. Protecting those targets
+    // stripped that right from the launcher, so every one of them stayed
+    // suspended forever and the emulator never answered a scan. The file gates
+    // still protect all of their images; this callback only narrows which
+    // process objects cannot be terminated or suspended by an ordinary caller.
+    if !named_image(field, b"wenle-av-service.exe") {
         return OB_PREOP_SUCCESS;
     }
 
