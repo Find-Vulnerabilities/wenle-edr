@@ -40,6 +40,15 @@ pub fn detection(
         std::process::id()
     ));
     let mut command = std::process::Command::new(&worker);
+    // The worker is a console image. Without this flag the service starts it
+    // with the service's own (invisible) console, and the engine it launches
+    // gets a fresh console window that appears on the user's desktop.
+    #[cfg(windows)]
+    {
+        use std::os::windows::process::CommandExt;
+        const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+        command.creation_flags(CREATE_NO_WINDOW);
+    }
     command
         .arg("--sample")
         .arg(path)

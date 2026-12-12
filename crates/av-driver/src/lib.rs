@@ -3263,6 +3263,18 @@ enum Target {
     Thread,
 }
 
+/// The worker image, including the 15-unit form Windows keeps in
+/// `EPROCESS.ImageFileName` (`wenle-mwemu.exe` is exactly at that limit).
+fn is_worker_image(field: &[u8]) -> bool {
+    let end = field
+        .iter()
+        .take(IMAGE_NAME_BYTES)
+        .position(|byte| *byte == 0)
+        .unwrap_or(IMAGE_NAME_BYTES.min(field.len()));
+    let held = &field[..end];
+    held.starts_with(b"wenle-mwemu")
+}
+
 /// Exact image-name comparison for the tiny set of kernel-adjacent callers
 /// (`services.exe`) that must be allowed through the handle strip.
 fn named_image(field: &[u8], name: &[u8]) -> bool {
@@ -3476,6 +3488,29 @@ unsafe fn protect_handle(
     // suspended forever and the emulator never answered a scan. The file gates
     // still protect all of their images; this callback only narrows which
     // process objects cannot be terminated or suspended by an ordinary caller.
+    // The CPU engine needs a narrower rule than the other product processes.
+    // It must be creatable by its worker, so the whole target is not protected;
+    // only PROCESS_TERMINATE is removed from a non-product caller. That leaves
+    // CreateProcess alone while Task Manager's terminate path is refused.
+    if named_image(field, b"mwemu.exe") {
+        let caller = unsafe { wdk_sys::ntddk::IoGetCurrentProcess() };
+        let caller_name =
+            unsafe { flt::PsGetProcessImageFileName(caller.cast::<c_void>()) };
+        let caller_allowed = if caller_name.is_null() {
+            false
+        } else {
+            let caller_field =
+                unsafe { core::slice::from_raw_parts(caller_name, IMAGE_NAME_BYTES) };
+            is_our_image(caller_field) || is_worker_image(caller_field)
+        };
+        if !caller_allowed && !info.Parameters.is_null() {
+            // SAFETY: the create arm is live and this callback is its writer.
+            let create = unsafe { &mut (*info.Parameters).CreateHandleInformation };
+            create.DesiredAccess &= !0x0001; // PROCESS_TERMINATE
+        }
+        return OB_PREOP_SUCCESS;
+    }
+
     if !named_image(field, b"wenle-av-service.exe") {
         return OB_PREOP_SUCCESS;
     }
@@ -3492,7 +3527,7 @@ unsafe fn protect_handle(
             unsafe { core::slice::from_raw_parts(caller_name, IMAGE_NAME_BYTES) };
         // This product's own processes are allowed full access; they need to
         // open the emulator/worker they launched.
-        if is_our_image(caller_field) {
+        if is_our_image(caller_field) || is_worker_image(caller_field) {
             return OB_PREOP_SUCCESS;
         }
         // SCM may query and synchronize, but it must not receive the

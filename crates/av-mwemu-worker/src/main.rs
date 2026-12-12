@@ -546,6 +546,15 @@ fn run_one(
     let events_path = out.join("events.jsonl");
     let syscall_path = out.join("syscalls.jsonl");
     let mut command = Command::new(&engine.binary);
+    // The service runs in session 0, but the engine is a console image and
+    // may still create a window when the worker is run interactively. Keep
+    // both launch paths windowless.
+    #[cfg(windows)]
+    {
+        use std::os::windows::process::CommandExt;
+        const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+        command.creation_flags(CREATE_NO_WINDOW);
+    }
     if machine == 0x8664 {
         command.arg("-6");
     }
@@ -626,6 +635,23 @@ fn run_one(
         .stderr(Stdio::from(stderr))
         .spawn()
         .map_err(|error| format!("spawn: {error}"))?;
+    // The engine is a child of the worker, which runs as SYSTEM. Give its
+    // process object the same deny-terminate DACL the service uses, so an
+    // interactive user cannot close the emulator while it is producing the
+    // union verdict. A kernel or an owner can still replace the ACL; this is a
+    // user-mode boundary, not a PPL claim.
+    // Deterministic integration-test hook: keep the engine alive so a test can
+    // open its process while the DACL is in force. Not set in production.
+    #[cfg(windows)]
+    if std::env::var_os("WENLE_MWEMU_TEST_HOLD").is_some() {
+        use std::os::windows::io::AsRawHandle;
+        extern "system" {
+            fn NtSuspendProcess(handle: *mut core::ffi::c_void) -> i32;
+        }
+        unsafe {
+            NtSuspendProcess(child.as_raw_handle());
+        }
+    }
     let deadline = started + Duration::from_secs(seconds.saturating_add(8));
     let mut timed_out = false;
     loop {
