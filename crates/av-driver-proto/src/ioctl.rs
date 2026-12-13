@@ -221,6 +221,23 @@ pub const IOCTL_PROTECT_ORIGINAL: u32 =
 /// The largest path the protect-original message may carry.
 pub const PROTECTED_ORIGINAL_MAX_UNITS: usize = 1024;
 
+/// Allow or remove one verified caller from the protected-process VM_READ
+/// allowlist. Only the service (the control device's ACL) may issue this.
+pub const IOCTL_ALLOW_MEMORY_CALLER: u32 =
+    ctl_code(FILE_DEVICE_UNKNOWN, 0x80A, METHOD_BUFFERED, FILE_WRITE_DATA);
+
+/// `IOCTL_ALLOW_MEMORY_CALLER` input. `allow == 0` removes the pid; any other
+/// value adds it. The driver only consults this for the protected system
+/// processes, and only for `PROCESS_VM_READ`.
+#[repr(C)]
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Default)]
+pub struct MemoryCallerRequest {
+    /// Caller process id.
+    pub process_id: u32,
+    /// Nonzero adds, zero removes.
+    pub allow: u32,
+}
+
 /// Deny every open of the protected path.
 pub const PROTECT_ORIGINAL_DENY_ALL: u32 = 0;
 
@@ -229,7 +246,7 @@ pub const PROTECT_ORIGINAL_ALLOW_WRITES: u32 = 1;
 
 /// Every control code this driver answers, for a test to walk and a driver's
 /// `IRP_MJ_DEVICE_CONTROL` handler to sanity-check its own table against.
-pub const ALL_CONTROL_CODES: [u32; 10] = [
+pub const ALL_CONTROL_CODES: [u32; 11] = [
     IOCTL_QUERY_STATUS,
     IOCTL_SET_MODE,
     IOCTL_GET_STATS,
@@ -240,6 +257,7 @@ pub const ALL_CONTROL_CODES: [u32; 10] = [
     IOCTL_INLINE_HOOKS,
     IOCTL_DISK_GUARD_STATS,
     IOCTL_PROTECT_ORIGINAL,
+    IOCTL_ALLOW_MEMORY_CALLER,
 ];
 
 /// The protocol version. Bumped whenever a structure in [`crate::wire`] changes
@@ -331,6 +349,8 @@ mod tests {
             (0x806, FILE_ANY_ACCESS),
             (0x807, FILE_ANY_ACCESS),
             (0x808, FILE_ANY_ACCESS),
+            (0x809, FILE_WRITE_DATA),
+            (0x80A, FILE_WRITE_DATA),
         ];
         assert_eq!(ALL_CONTROL_CODES.len(), expected.len());
         for (code, &(function, access)) in ALL_CONTROL_CODES.iter().zip(expected.iter()) {

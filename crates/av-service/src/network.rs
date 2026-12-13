@@ -66,6 +66,12 @@ fn run(data_dir: PathBuf) {
                         connection.remote_port
                     );
                     append_alert(&data_dir, &path, connection.remote, connection.remote_port);
+                    let blocked = block_process(&path, connection.pid);
+                    log::warn!(
+                        "network block: path={} pid={} applied={blocked}",
+                        path.display(),
+                        connection.pid
+                    );
                 }
                 // A process that exits and is started again can reuse its pid,
                 // and a stale entry would silence the second process's first
@@ -187,6 +193,45 @@ fn established() -> Result<Vec<Connection>, String> {
 #[cfg(not(windows))]
 fn established() -> Result<Vec<Connection>, String> {
     Ok(Vec::new())
+}
+
+/// Block the process's outbound path and stop the running instance.
+///
+/// The firewall rule is what survives a restart of the program; the terminate
+/// is what closes the connection that already exists. Both are deliberately
+/// scoped to the program path, so the rule cannot be used to block a system
+/// binary by a later path collision.
+fn block_process(path: &Path, pid: u32) -> bool {
+    use std::collections::hash_map::DefaultHasher;
+    use std::hash::{Hash, Hasher};
+    use std::process::Command;
+
+    let mut hasher = DefaultHasher::new();
+    path.hash(&mut hasher);
+    let name = format!("WenleAV Network Block {:016x}", hasher.finish());
+    let netsh = std::env::var_os("SystemRoot")
+        .map(std::path::PathBuf::from)
+        .unwrap_or_else(|| std::path::PathBuf::from(r"C:\Windows"))
+        .join("System32")
+        .join("netsh.exe");
+    let _ = Command::new(&netsh)
+        .args(["advfirewall", "firewall", "delete", "rule"])
+        .arg(format!("name={name}"))
+        .output();
+    let firewall = Command::new(&netsh)
+        .args(["advfirewall", "firewall", "add", "rule"])
+        .arg(format!("name={name}"))
+        .args(["dir=out", "action=block", "enable=yes", "profile=any"])
+        .arg(format!("program={}", path.display()))
+        .output()
+        .map(|output| output.status.success())
+        .unwrap_or(false);
+    let stopped = crate::terminate::stop(&crate::terminate::ProcessToken::of(pid));
+    log::warn!(
+        "network block: firewall={firewall} terminate={stopped:?} path={}",
+        path.display()
+    );
+    firewall || !matches!(stopped, crate::terminate::Stopped::Unidentified { .. })
 }
 
 /// Append one alert line for the notifier, the same shape the canaries write.

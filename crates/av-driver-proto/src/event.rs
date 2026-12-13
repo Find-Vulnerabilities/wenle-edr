@@ -192,6 +192,14 @@ pub enum EventAction {
     /// handle without that right. `path` is the target image, `process_id` is
     /// the caller, and `detail` carries the original desired access.
     ProcessAccessDenied,
+    /// A cross-process handle was requested with memory rights worth a chain.
+    ///
+    /// `process_id` is the caller, `parent_process_id` is the **target** pid
+    /// (this event is not a process creation), `path` is the target image, and
+    /// `detail` is a bitmask of [`Self::MEMORY_RW_ONLY`],
+    /// [`Self::MEMORY_REMOTE_WRITE`], [`Self::MEMORY_PROTECT`] and
+    /// [`Self::MEMORY_THREAD`].
+    ProcessMemoryAccess,
 }
 
 impl EventAction {
@@ -219,6 +227,17 @@ impl EventAction {
     pub const WIRE_REGISTRY_CHANGED: u32 = 11;
     /// A process memory-read handle was denied or stripped.
     pub const WIRE_PROCESS_ACCESS_DENIED: u32 = 12;
+    /// A cross-process memory handle carrying write/protect/thread rights.
+    pub const WIRE_PROCESS_MEMORY_ACCESS: u32 = 13;
+
+    /// `detail` bit: the request was read+write without operation/thread.
+    pub const MEMORY_RW_ONLY: u32 = 0x0001;
+    /// `detail` bit: the request carries `PROCESS_VM_WRITE`.
+    pub const MEMORY_REMOTE_WRITE: u32 = 0x0002;
+    /// `detail` bit: the request carries `PROCESS_VM_OPERATION`.
+    pub const MEMORY_PROTECT: u32 = 0x0004;
+    /// `detail` bit: the request carries `PROCESS_CREATE_THREAD`.
+    pub const MEMORY_THREAD: u32 = 0x0008;
 
     /// The `detail` of [`EventAction::RegistryChanged`] for a key being created.
     pub const REGISTRY_KEY_CREATED: u32 = 1;
@@ -247,6 +266,7 @@ impl EventAction {
             EventAction::FileDeleted => Self::WIRE_FILE_DELETED,
             EventAction::RegistryChanged => Self::WIRE_REGISTRY_CHANGED,
             EventAction::ProcessAccessDenied => Self::WIRE_PROCESS_ACCESS_DENIED,
+            EventAction::ProcessMemoryAccess => Self::WIRE_PROCESS_MEMORY_ACCESS,
         }
     }
 
@@ -265,6 +285,7 @@ impl EventAction {
             Self::WIRE_FILE_DELETED => Some(EventAction::FileDeleted),
             Self::WIRE_REGISTRY_CHANGED => Some(EventAction::RegistryChanged),
             Self::WIRE_PROCESS_ACCESS_DENIED => Some(EventAction::ProcessAccessDenied),
+            Self::WIRE_PROCESS_MEMORY_ACCESS => Some(EventAction::ProcessMemoryAccess),
             _ => None,
         }
     }
@@ -334,6 +355,8 @@ impl EventAction {
                 | EventAction::FileWritten
                 | EventAction::FileRenamed
                 | EventAction::RegistryChanged
+                | EventAction::ProcessAccessDenied
+                | EventAction::ProcessMemoryAccess
         )
     }
 }

@@ -149,6 +149,7 @@ pub mod disk_guard;
 pub mod network;
 pub mod allow;
 pub mod behaviour_log;
+pub mod caller_policy;
 pub mod config;
 pub mod config_auth;
 pub mod control;

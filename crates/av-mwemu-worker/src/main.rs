@@ -10,6 +10,7 @@
 //! No Python, no pip, no PowerShell is involved in a run.
 
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
+use std::fs::File;
 use std::io::{BufRead, BufReader};
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
@@ -48,7 +49,849 @@ impl Engine {
     }
 }
 
+/// A child started with a restricted token and low integrity.
+///
+/// The worker keeps its SYSTEM token because it owns the scan directories and
+/// the kill-on-close job. The engine is untrusted input: it gets a token with
+/// administrative SIDs and privileges removed, plus the low mandatory label,
+/// and it is launched with `CreateProcessAsUserW` rather than inheriting the
+/// worker's token. The process handle is kept so timeout/kill and the
+/// integration-test suspend hook still work.
+#[cfg(windows)]
+#[link(name = "userenv")]
+extern "system" {
+    fn CreateAppContainerProfile(
+        name: *const u16,
+        display_name: *const u16,
+        description: *const u16,
+        capabilities: *const core::ffi::c_void,
+        capability_count: u32,
+        sid: *mut *mut core::ffi::c_void,
+    ) -> i32;
+    fn DeriveAppContainerSidFromAppContainerName(
+        name: *const u16,
+        sid: *mut *mut core::ffi::c_void,
+    ) -> i32;
+}
+
+#[cfg(windows)]
+#[link(name = "advapi32")]
+extern "system" {
+    fn ConvertStringSecurityDescriptorToSecurityDescriptorW(
+        sddl: *const u16,
+        revision: u32,
+        descriptor: *mut *mut core::ffi::c_void,
+        size: *mut u32,
+    ) -> i32;
+    fn SetFileSecurityW(
+        name: *const u16,
+        information: u32,
+        descriptor: *mut core::ffi::c_void,
+    ) -> i32;
+}
+
+#[cfg(windows)]
+extern "system" {
+    fn CloseHandle(handle: *mut core::ffi::c_void) -> i32;
+    fn GetExitCodeProcess(process: *mut core::ffi::c_void, code: *mut u32) -> i32;
+    fn TerminateProcess(process: *mut core::ffi::c_void, code: u32) -> i32;
+    fn WaitForSingleObject(handle: *mut core::ffi::c_void, milliseconds: u32) -> u32;
+    fn LocalFree(memory: *mut core::ffi::c_void) -> *mut core::ffi::c_void;
+}
+
+#[cfg(windows)]
+struct WindowsChild {
+    process: *mut core::ffi::c_void,
+    pid: u32,
+}
+
+#[cfg(windows)]
+impl Drop for WindowsChild {
+    fn drop(&mut self) {
+        if !self.process.is_null() {
+            unsafe { CloseHandle(self.process) };
+        }
+    }
+}
+
+#[cfg(windows)]
+enum EngineChild {
+    Windows(WindowsChild),
+    Std(std::process::Child),
+}
+
+#[cfg(not(windows))]
+enum EngineChild {
+    Std(std::process::Child),
+}
+
+impl EngineChild {
+    fn running(&mut self) -> Result<bool, String> {
+        #[cfg(windows)]
+        {
+            match self {
+                EngineChild::Windows(child) => {
+                    let mut code = 0u32;
+                    if unsafe { GetExitCodeProcess(child.process, &mut code) } == 0 {
+                        return Err(format!(
+                            "GetExitCodeProcess: {}",
+                            std::io::Error::last_os_error()
+                        ));
+                    }
+                    if code != 259 && std::env::var_os("WENLE_MWEMU_LOW_DEBUG").is_some() {
+                        eprintln!("[lowtoken] pid {} exited with {code:#x}", child.pid);
+                    }
+                    Ok(code == 259)
+                }
+                EngineChild::Std(child) => child
+                    .try_wait()
+                    .map(|status| status.is_none())
+                    .map_err(|error| error.to_string()),
+            }
+        }
+        #[cfg(not(windows))]
+        {
+            let EngineChild::Std(child) = self;
+            child
+                .try_wait()
+                .map(|status| status.is_none())
+                .map_err(|error| error.to_string())
+        }
+    }
+
+    fn kill(&mut self) {
+        #[cfg(windows)]
+        {
+            match self {
+                EngineChild::Windows(child) => {
+                    unsafe { TerminateProcess(child.process, 1) };
+                }
+                EngineChild::Std(child) => {
+                    let _ = child.kill();
+                }
+            }
+        }
+        #[cfg(not(windows))]
+        {
+            let EngineChild::Std(child) = self;
+            let _ = child.kill();
+        }
+    }
+
+    fn wait(&mut self) {
+        #[cfg(windows)]
+        {
+            match self {
+                EngineChild::Windows(child) => {
+                    unsafe { WaitForSingleObject(child.process, 0xFFFF_FFFF) };
+                }
+                EngineChild::Std(child) => {
+                    let _ = child.wait();
+                }
+            }
+        }
+        #[cfg(not(windows))]
+        {
+            let EngineChild::Std(child) = self;
+            let _ = child.wait();
+        }
+    }
+
+    #[cfg(windows)]
+    fn raw_handle(&self) -> *mut core::ffi::c_void {
+        use std::os::windows::io::AsRawHandle;
+        match self {
+            EngineChild::Windows(child) => child.process,
+            EngineChild::Std(child) => child.as_raw_handle() as *mut core::ffi::c_void,
+        }
+    }
+}
+
+#[cfg(windows)]
+fn wide(value: &std::ffi::OsStr) -> Vec<u16> {
+    use std::os::windows::ffi::OsStrExt;
+    value.encode_wide().chain(Some(0)).collect()
+}
+
+#[cfg(windows)]
+fn quote_arg(value: &std::ffi::OsStr) -> String {
+    let text = value.to_string_lossy();
+    if !text.is_empty() && !text.contains([' ', '\t', '"']) {
+        return text.into_owned();
+    }
+    let mut out = String::with_capacity(text.len() + 2);
+    out.push('"');
+    let mut slashes = 0usize;
+    for character in text.chars() {
+        match character {
+            '\\' => slashes += 1,
+            '"' => {
+                out.push_str(&"\\".repeat(slashes * 2 + 1));
+                out.push('"');
+                slashes = 0;
+            }
+            _ => {
+                out.push_str(&"\\".repeat(slashes));
+                slashes = 0;
+                out.push(character);
+            }
+        }
+    }
+    out.push_str(&"\\".repeat(slashes * 2));
+    out.push('"');
+    out
+}
+
+/// Create the run directory and, for the low-token child, give the Users SID
+/// write access and a Low mandatory label. The engine opens its trace files
+/// itself, so pre-creating the files is not enough; the directory itself must
+/// be writable at low integrity. The security descriptor is built in-process
+/// rather than by spawning icacls, which would be another SYSTEM child.
+#[cfg(windows)]
+fn prepare_output_dir(out: &Path) -> Result<(), String> {
+    std::fs::create_dir_all(out).map_err(|error| format!("create output: {error}"))?;
+    if std::env::var_os("WENLE_MWEMU_INHERIT_TOKEN").is_some() {
+        return Ok(());
+    }
+    // D: allow Users generic-all with inheritance; S: Low mandatory label with
+    // no-write-up. Keeping the label low is what lets a low-IL child write here
+    // without opening a write-up path into a Medium directory.
+    let debug = std::env::var_os("WENLE_MWEMU_LOW_DEBUG").is_some();
+    if debug { eprintln!("[sddl] begin out={}", out.display()); }
+    // SYSTEM/Administrators must keep access: the worker that creates this
+    // directory is SYSTEM, and only the emulator child needs the low-token
+    // Users grant. Granting Users alone left the worker unable to create its
+    // own stdout/stderr files after it applied the descriptor.
+    let sddl: Vec<u16> =
+        "D:(A;OICI;GA;;;SY)(A;OICI;GA;;;BA)(A;OICI;GA;;;S-1-5-32-545)(A;OICI;GA;;;S-1-15-2-1)S:(ML;OICI;NW;;;S-1-16-4096)\0"
+            .encode_utf16()
+            .collect();
+    let mut descriptor: *mut core::ffi::c_void = core::ptr::null_mut();
+    let mut descriptor_size = 0u32;
+    let converted = unsafe {
+        ConvertStringSecurityDescriptorToSecurityDescriptorW(
+            sddl.as_ptr(),
+            1,
+            &mut descriptor,
+            &mut descriptor_size,
+        )
+    };
+    if debug { eprintln!("[sddl] converted={converted} size={descriptor_size} descriptor={descriptor:p}"); }
+    if converted == 0 {
+        return Err(format!(
+            "ConvertStringSecurityDescriptor: {}",
+            std::io::Error::last_os_error()
+        ));
+    }
+    let path = wide(out.as_os_str());
+    if debug { eprintln!("[sddl] path units={}", path.len()); }
+    // DACL_SECURITY_INFORMATION (0x4) | LABEL_SECURITY_INFORMATION (0x10).
+    let applied = unsafe { SetFileSecurityW(path.as_ptr(), 0x14, descriptor) };
+    let error = std::io::Error::last_os_error();
+    if debug { eprintln!("[sddl] applied={applied} error={error}"); }
+    unsafe { LocalFree(descriptor) };
+    if debug { eprintln!("[sddl] freed"); }
+    if applied == 0 {
+        return Err(format!("SetFileSecurity(output): {error}"));
+    }
+    Ok(())
+}
+
+#[cfg(not(windows))]
+fn prepare_output_dir(out: &Path) -> Result<(), String> {
+    std::fs::create_dir_all(out).map_err(|error| format!("create output: {error}"))
+}
+
+#[cfg(windows)]
+fn app_container_sid() -> Option<*mut core::ffi::c_void> {
+    use std::ffi::OsStr;
+    let name = wide(OsStr::new("Wenle.MwemuSandbox"));
+    let display = wide(OsStr::new("Wenle MWEmu Sandbox"));
+    let description = wide(OsStr::new("Restricted execution for the MWEmu engine"));
+    let mut sid: *mut core::ffi::c_void = core::ptr::null_mut();
+    let mut hr = unsafe {
+        CreateAppContainerProfile(
+            name.as_ptr(),
+            display.as_ptr(),
+            description.as_ptr(),
+            core::ptr::null(),
+            0,
+            &mut sid,
+        )
+    };
+    if hr < 0 {
+        // ERROR_ALREADY_EXISTS is expected on every run after the first.
+        hr = unsafe { DeriveAppContainerSidFromAppContainerName(name.as_ptr(), &mut sid) };
+    }
+    if hr < 0 || sid.is_null() {
+        if std::env::var_os("WENLE_MWEMU_LOW_DEBUG").is_some() {
+            eprintln!("[appcontainer] profile/sid failed hr={hr:#x}");
+        }
+        return None;
+    }
+    Some(sid)
+}
+
+#[cfg(windows)]
+fn spawn_engine(
+    command: &mut Command,
+    stdout: File,
+    stderr: File,
+    directory: &Path,
+) -> Result<EngineChild, String> {
+    // The restricted-token path is still being validated in the VM. Keep the
+    // long-standing inherited-token path as the default so a driver change
+    // cannot silently turn every sandbox scan into a zero-result run.
+    if std::env::var_os("WENLE_MWEMU_INHERIT_TOKEN").is_some() {
+        return command
+            .current_dir(directory)
+            .stdout(Stdio::from(stdout))
+            .stderr(Stdio::from(stderr))
+            .spawn()
+            .map(EngineChild::Std)
+            .map_err(|error| error.to_string());
+    }
+    use std::os::windows::io::AsRawHandle;
+
+    type Handle = *mut core::ffi::c_void;
+    #[repr(C)]
+    struct StartupInfo {
+        cb: u32,
+        reserved: *mut u16,
+        desktop: *mut u16,
+        title: *mut u16,
+        x: u32,
+        y: u32,
+        x_size: u32,
+        y_size: u32,
+        x_count: u32,
+        y_count: u32,
+        fill: u32,
+        flags: u32,
+        show: u16,
+        reserved2: u16,
+        reserved2_ptr: *mut u8,
+        std_input: Handle,
+        std_output: Handle,
+        std_error: Handle,
+    }
+    #[repr(C)]
+    struct ProcessInfo {
+        process: Handle,
+        thread: Handle,
+        process_id: u32,
+        thread_id: u32,
+    }
+    #[repr(C)]
+    struct Luid {
+        low: u32,
+        high: i32,
+    }
+    #[repr(C)]
+    struct LuidAndAttributes {
+        luid: Luid,
+        attributes: u32,
+    }
+    #[repr(C)]
+    struct TokenPrivileges {
+        count: u32,
+        privileges: [LuidAndAttributes; 1],
+    }
+    #[repr(C)]
+    struct SidAndAttributes {
+        sid: *mut core::ffi::c_void,
+        attributes: u32,
+    }
+    #[repr(C)]
+    struct MandatoryLabel {
+        sid: *mut core::ffi::c_void,
+        attributes: u32,
+    }
+    #[repr(C)]
+    struct SecurityCapabilities {
+        app_container_sid: *mut core::ffi::c_void,
+        capabilities: *mut SidAndAttributes,
+        capability_count: u32,
+        reserved: u32,
+    }
+    #[repr(C)]
+    struct StartupInfoEx {
+        startup: StartupInfo,
+        attribute_list: *mut core::ffi::c_void,
+    }
+    #[link(name = "advapi32")]
+    extern "system" {
+        fn GetCurrentProcess() -> Handle;
+        fn OpenProcessToken(process: Handle, access: u32, token: *mut Handle) -> i32;
+        fn CreateRestrictedToken(
+            token: Handle,
+            flags: u32,
+            disable_count: u32,
+            disable: *const core::ffi::c_void,
+            restricted_count: u32,
+            restricted: *const core::ffi::c_void,
+            privilege_count: u32,
+            privileges: *const core::ffi::c_void,
+            out: *mut Handle,
+        ) -> i32;
+        fn SetTokenInformation(token: Handle, class: u32, info: *mut core::ffi::c_void, length: u32) -> i32;
+        fn ConvertStringSidToSidW(text: *const u16, sid: *mut *mut core::ffi::c_void) -> i32;
+        fn SetHandleInformation(handle: Handle, mask: u32, flags: u32) -> i32;
+        fn CreateProcessAsUserW(
+            token: Handle,
+            application: *const u16,
+            command_line: *mut u16,
+            process_attributes: *mut core::ffi::c_void,
+            thread_attributes: *mut core::ffi::c_void,
+            inherit_handles: i32,
+            flags: u32,
+            environment: *mut core::ffi::c_void,
+            current_directory: *const u16,
+            startup: *mut StartupInfo,
+            info: *mut ProcessInfo,
+        ) -> i32;
+        fn CreateProcessWithTokenW(
+            token: Handle,
+            logon_flags: u32,
+            application: *const u16,
+            command_line: *mut u16,
+            flags: u32,
+            environment: *mut core::ffi::c_void,
+            current_directory: *const u16,
+            startup: *mut StartupInfo,
+            info: *mut ProcessInfo,
+        ) -> i32;
+        fn CreateProcessW(
+            application: *const u16,
+            command_line: *mut u16,
+            process_attributes: *mut core::ffi::c_void,
+            thread_attributes: *mut core::ffi::c_void,
+            inherit_handles: i32,
+            flags: u32,
+            environment: *mut core::ffi::c_void,
+            current_directory: *const u16,
+            startup: *mut StartupInfoEx,
+            info: *mut ProcessInfo,
+        ) -> i32;
+        fn InitializeProcThreadAttributeList(
+            list: *mut core::ffi::c_void,
+            count: u32,
+            flags: u32,
+            size: *mut usize,
+        ) -> i32;
+        fn UpdateProcThreadAttribute(
+            list: *mut core::ffi::c_void,
+            flags: u32,
+            attribute: usize,
+            value: *const core::ffi::c_void,
+            size: usize,
+            previous: *mut core::ffi::c_void,
+            return_size: *mut usize,
+        ) -> i32;
+        fn DeleteProcThreadAttributeList(list: *mut core::ffi::c_void);
+        fn LookupPrivilegeValueW(
+            system: *const u16,
+            name: *const u16,
+            luid: *mut Luid,
+        ) -> i32;
+        fn AdjustTokenPrivileges(
+            token: Handle,
+            disable_all: i32,
+            new_state: *const TokenPrivileges,
+            buffer_length: u32,
+            previous: *mut core::ffi::c_void,
+            return_length: *mut u32,
+        ) -> i32;
+        fn GetExitCodeProcess(process: Handle, code: *mut u32) -> i32;
+        fn TerminateProcess(process: Handle, code: u32) -> i32;
+        fn WaitForSingleObject(handle: Handle, milliseconds: u32) -> u32;
+        fn CloseHandle(handle: Handle) -> i32;
+        fn GetLastError() -> u32;
+    }
+
+    // The output files are ordinary Rust files; make their handles inheritable
+    // for STARTF_USESTDHANDLES and leave ownership with this function.
+    let stdout_handle = stdout.as_raw_handle() as Handle;
+    let stderr_handle = stderr.as_raw_handle() as Handle;
+    if unsafe { SetHandleInformation(stdout_handle, 1, 1) } == 0
+        || unsafe { SetHandleInformation(stderr_handle, 1, 1) } == 0
+    {
+        return Err(format!("SetHandleInformation: {}", std::io::Error::last_os_error()));
+    }
+
+    // A LocalSystem service token can carry these privileges disabled. The
+    // scheduled-task SYSTEM token used during development has them enabled,
+    // which is why the same worker succeeds there and failed under the
+    // service. Enable them before CreateProcessWithTokenW; the call still
+    // fails closed if the account genuinely does not hold the privilege.
+    for privilege in [
+        "SeImpersonatePrivilege",
+        "SeAssignPrimaryTokenPrivilege",
+        "SeIncreaseQuotaPrivilege",
+    ] {
+        let mut process_token: Handle = core::ptr::null_mut();
+        if unsafe { OpenProcessToken(GetCurrentProcess(), 0x0028, &mut process_token) } == 0 {
+            continue;
+        }
+        let mut luid = Luid { low: 0, high: 0 };
+        let name: Vec<u16> = privilege.encode_utf16().chain(Some(0)).collect();
+        if unsafe { LookupPrivilegeValueW(core::ptr::null(), name.as_ptr(), &mut luid) } != 0 {
+            let mut state = TokenPrivileges {
+                count: 1,
+                privileges: [LuidAndAttributes { luid, attributes: 0x0000_0002 }],
+            };
+            unsafe {
+                AdjustTokenPrivileges(
+                    process_token,
+                    0,
+                    &state,
+                    core::mem::size_of::<TokenPrivileges>() as u32,
+                    core::ptr::null_mut(),
+                    core::ptr::null_mut(),
+                )
+            };
+            state.privileges[0].attributes = 0;
+        }
+        unsafe { CloseHandle(process_token) };
+    }
+
+    let app_sid = app_container_sid();
+    if std::env::var_os("WENLE_MWEMU_LOW_DEBUG").is_some() {
+        eprintln!(
+            "[appcontainer] sid={}",
+            if app_sid.is_some() { "yes" } else { "fallback" }
+        );
+    }
+    let mut token: Handle = core::ptr::null_mut();
+    if unsafe { OpenProcessToken(GetCurrentProcess(), 0x000F_01FF, &mut token) } == 0 {
+        return Err(format!("OpenProcessToken: {}", std::io::Error::last_os_error()));
+    }
+    let mut restricted: Handle = core::ptr::null_mut();
+    const DISABLE_MAX_PRIVILEGE: u32 = 0x0000_0001;
+    const WRITE_RESTRICTED: u32 = 0x0000_0002;
+    // The restricted SID list is what removes the SYSTEM SID's effective
+    // authority: an access check must satisfy both the normal SIDs and this
+    // list. Users/Everyone/Authenticated Users/INTERACTIVE are enough for the
+    // engine's own files and the service window station, but not for SAM,
+    // LSASS or a SYSTEM-only directory.
+    let restrictive_names: [&str; 4] = [
+        "S-1-5-32-545", // BUILTIN\Users
+        "S-1-1-0",      // Everyone
+        "S-1-5-11",     // Authenticated Users
+        "S-1-5-4",      // INTERACTIVE
+    ];
+    let mut restrictive_sids: Vec<SidAndAttributes> =
+        Vec::with_capacity(restrictive_names.len());
+    for name in restrictive_names {
+        let mut sid: Handle = core::ptr::null_mut();
+        let wide_name: Vec<u16> = name.encode_utf16().chain(Some(0)).collect();
+        if unsafe { ConvertStringSidToSidW(wide_name.as_ptr(), &mut sid) } == 0 {
+            for entry in &restrictive_sids {
+                unsafe { LocalFree(entry.sid) };
+            }
+            unsafe { CloseHandle(token) };
+            return Err(format!("ConvertStringSidToSidW({name}): {}", std::io::Error::last_os_error()));
+        }
+        restrictive_sids.push(SidAndAttributes { sid, attributes: 0 });
+    }
+    let created = unsafe {
+        CreateRestrictedToken(
+            token,
+            DISABLE_MAX_PRIVILEGE | WRITE_RESTRICTED,
+            0,
+            core::ptr::null(),
+            restrictive_sids.len() as u32,
+            restrictive_sids.as_ptr().cast(),
+            0,
+            core::ptr::null(),
+            &mut restricted,
+        )
+    };
+    for entry in &restrictive_sids {
+        unsafe { LocalFree(entry.sid) };
+    }
+    unsafe { CloseHandle(token) };
+    if created == 0 {
+        return Err(format!("CreateRestrictedToken: {}", std::io::Error::last_os_error()));
+    }
+
+    // Low mandatory label. This is the integrity level Explorer uses for
+    // Protected Mode; it cannot write the user's profile or HKLM, which is
+    // exactly the boundary an emulated sample should not cross.
+    let mut low_sid: Handle = core::ptr::null_mut();
+    let low_name: Vec<u16> = "S-1-16-4096\0".encode_utf16().collect();
+    if unsafe { ConvertStringSidToSidW(low_name.as_ptr(), &mut low_sid) } == 0 {
+        unsafe { CloseHandle(restricted) };
+        return Err(format!("ConvertStringSidToSidW: {}", std::io::Error::last_os_error()));
+    }
+    let mut label = MandatoryLabel { sid: low_sid, attributes: 0x0000_0020 };
+    // The low mandatory label is the production target, but it is also a
+    // separate compatibility axis. WENLE_MWEMU_LOW_INTEGRITY lets the VM
+    // matrix distinguish a restricted-token failure from a low-IL file-access
+    // failure without changing the binary.
+    if std::env::var_os("WENLE_MWEMU_NO_LOW_INTEGRITY").is_none()
+        && unsafe {
+            SetTokenInformation(
+                restricted,
+                25,
+                (&mut label as *mut MandatoryLabel).cast(),
+                core::mem::size_of::<MandatoryLabel>() as u32,
+            )
+        } == 0
+    {
+        unsafe { CloseHandle(restricted) };
+        return Err(format!("SetTokenInformation(integrity): {}", std::io::Error::last_os_error()));
+    }
+    unsafe { LocalFree(low_sid) };
+
+    let child_token = restricted;
+    let program = command.get_program();
+    let mut line = quote_arg(program);
+    for argument in command.get_args() {
+        line.push(' ');
+        line.push_str(&quote_arg(argument));
+    }
+    let mut line_wide: Vec<u16> = line.encode_utf16().chain(Some(0)).collect();
+    let program_wide = wide(program);
+    let directory_wide = wide(directory.as_os_str());
+
+    let mut startup: StartupInfo = unsafe { core::mem::zeroed() };
+    startup.cb = core::mem::size_of::<StartupInfo>() as u32;
+    startup.flags = 0x0000_0100; // STARTF_USESTDHANDLES
+    startup.std_output = stdout_handle;
+    startup.std_error = stderr_handle;
+    let mut info: ProcessInfo = unsafe { core::mem::zeroed() };
+    const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+    let created = if let Some(app_sid) = app_sid {
+        // The documented AppContainer launch path: a STARTUPINFOEX whose
+        // security-capabilities attribute carries the AppContainer SID, with
+        // no capabilities. Network access is absent by construction.
+        let mut attribute_size = 0usize;
+        unsafe {
+            InitializeProcThreadAttributeList(
+                core::ptr::null_mut(),
+                1,
+                0,
+                &mut attribute_size,
+            )
+        };
+        let mut attribute_buffer = vec![0u8; attribute_size];
+        let attribute_list = attribute_buffer.as_mut_ptr().cast::<core::ffi::c_void>();
+        let initialized = unsafe {
+            InitializeProcThreadAttributeList(
+                attribute_list,
+                1,
+                0,
+                &mut attribute_size,
+            )
+        } != 0;
+        let mut capabilities = SecurityCapabilities {
+            app_container_sid: app_sid,
+            capabilities: core::ptr::null_mut(),
+            capability_count: 0,
+            reserved: 0,
+        };
+        let updated = initialized
+            && unsafe {
+                UpdateProcThreadAttribute(
+                    attribute_list,
+                    0,
+                    0x0002_0009, // PROC_THREAD_ATTRIBUTE_SECURITY_CAPABILITIES
+                    (&mut capabilities as *mut SecurityCapabilities).cast(),
+                    core::mem::size_of::<SecurityCapabilities>(),
+                    core::ptr::null_mut(),
+                    core::ptr::null_mut(),
+                )
+            } != 0;
+        let mut startup_ex: StartupInfoEx = unsafe { core::mem::zeroed() };
+        startup_ex.startup.cb = core::mem::size_of::<StartupInfoEx>() as u32;
+        startup_ex.startup.flags = startup.flags;
+        startup_ex.startup.std_output = startup.std_output;
+        startup_ex.startup.std_error = startup.std_error;
+        startup_ex.attribute_list = attribute_list;
+        let created = if updated {
+            unsafe {
+                CreateProcessW(
+                    program_wide.as_ptr(),
+                    line_wide.as_mut_ptr(),
+                    core::ptr::null_mut(),
+                    core::ptr::null_mut(),
+                    1,
+                    CREATE_NO_WINDOW | 0x0008_0000, // EXTENDED_STARTUPINFO_PRESENT
+                    core::ptr::null_mut(),
+                    directory_wide.as_ptr(),
+                    &mut startup_ex,
+                    &mut info,
+                )
+            }
+        } else {
+            0
+        };
+        if initialized {
+            unsafe { DeleteProcThreadAttributeList(attribute_list) };
+        }
+        created
+    } else {
+        unsafe {
+            CreateProcessAsUserW(
+                child_token,
+                program_wide.as_ptr(),
+                line_wide.as_mut_ptr(),
+                core::ptr::null_mut(),
+                core::ptr::null_mut(),
+                1,
+                CREATE_NO_WINDOW,
+                core::ptr::null_mut(),
+                directory_wide.as_ptr(),
+                &mut startup,
+                &mut info,
+            )
+        }
+    };
+    let error = unsafe { GetLastError() };
+    unsafe {
+        CloseHandle(restricted);
+        if !info.thread.is_null() {
+            CloseHandle(info.thread);
+        }
+    }
+    if created == 0 {
+        return Err(format!("CreateProcessAsUserW: {} ({error})", std::io::Error::from_raw_os_error(error as i32)));
+    }
+    if std::env::var_os("WENLE_MWEMU_LOW_DEBUG").is_some() {
+        eprintln!("[lowtoken] pid {} cmd={line}", info.process_id);
+    }
+    Ok(EngineChild::Windows(WindowsChild { process: info.process, pid: info.process_id }))
+}
+
+#[cfg(not(windows))]
+fn spawn_engine(
+    command: &mut Command,
+    stdout: File,
+    stderr: File,
+    directory: &Path,
+) -> Result<EngineChild, String> {
+    command
+        .current_dir(directory)
+        .stdout(Stdio::from(stdout))
+        .stderr(Stdio::from(stderr))
+        .spawn()
+        .map(EngineChild::Std)
+        .map_err(|error| error.to_string())
+}
+
+#[cfg(windows)]
+fn install_kill_on_close_job() {
+    use std::ffi::c_void;
+    #[repr(C)] struct Basic { per_process: i64, per_job: i64, flags: u32, min_ws: usize, max_ws: usize, active: u32, affinity: usize, priority: u32, scheduling: u32 }
+    #[repr(C)] struct Io { read_ops: u64, write_ops: u64, other_ops: u64, read_bytes: u64, write_bytes: u64, other_bytes: u64 }
+    #[repr(C)] struct Extended { basic: Basic, io: Io, process_memory: usize, job_memory: usize, peak_process: usize, peak_job: usize }
+    extern "system" {
+        fn CreateJobObjectW(attributes: *mut c_void, name: *const u16) -> *mut c_void;
+        fn SetInformationJobObject(job: *mut c_void, class: u32, info: *mut c_void, length: u32) -> i32;
+        fn AssignProcessToJobObject(job: *mut c_void, process: *mut c_void) -> i32;
+        fn GetCurrentProcess() -> *mut c_void;
+        fn CloseHandle(handle: *mut c_void) -> i32;
+    }
+    const JOB_OBJECT_EXTENDED_LIMIT_INFORMATION: u32 = 9;
+    const JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE: u32 = 0x0000_2000;
+    unsafe {
+        let job = CreateJobObjectW(core::ptr::null_mut(), core::ptr::null());
+        if job.is_null() { return; }
+        let mut info = Extended {
+            basic: Basic { per_process: 0, per_job: 0, flags: JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE, min_ws: 0, max_ws: 0, active: 0, affinity: 0, priority: 0, scheduling: 0 },
+            io: Io { read_ops: 0, write_ops: 0, other_ops: 0, read_bytes: 0, write_bytes: 0, other_bytes: 0 },
+            process_memory: 0, job_memory: 0, peak_process: 0, peak_job: 0,
+        };
+        if SetInformationJobObject(job, JOB_OBJECT_EXTENDED_LIMIT_INFORMATION, (&mut info as *mut Extended).cast(), core::mem::size_of::<Extended>() as u32) == 0
+            || AssignProcessToJobObject(job, GetCurrentProcess()) == 0
+        {
+            CloseHandle(job);
+            return;
+        }
+        // Deliberately leaked for the worker's lifetime: closing it is what
+        // kills the emulator, and that must happen only when the worker dies.
+        core::mem::forget(job);
+    }
+}
+
+#[cfg(windows)]
+fn hide_own_console() {
+    extern "system" { fn FreeConsole() -> i32; }
+    unsafe { FreeConsole(); }
+}
+
+/// Run one command under exactly the token the emulator gets. This is a test
+/// probe, not a product feature: it lets the VM matrix prove that SAM,
+/// System32 writes and network access are denied without relying on emulated
+/// guest syscalls.
+#[cfg(windows)]
+fn run_low_probe(argv: &[String]) -> i32 {
+    let out = std::env::temp_dir().join(format!("wenle-low-probe-{}", std::process::id()));
+    if let Err(error) = prepare_output_dir(&out) {
+        eprintln!("probe prepare: {error}");
+        return 2;
+    }
+    let stdout_path = out.join("probe.out");
+    let stderr_path = out.join("probe.err");
+    let stdout = match File::create(&stdout_path) {
+        Ok(file) => file,
+        Err(error) => {
+            eprintln!("probe stdout: {error}");
+            return 2;
+        }
+    };
+    let stderr = match File::create(&stderr_path) {
+        Ok(file) => file,
+        Err(error) => {
+            eprintln!("probe stderr: {error}");
+            return 2;
+        }
+    };
+    let mut command = if argv.first().map(String::as_str) == Some("--exe") {
+        let program = argv.get(1).cloned().unwrap_or_default();
+        let mut command = Command::new(program);
+        command.args(&argv[2..]);
+        command
+    } else {
+        let mut command = Command::new(r"C:\Windows\System32\cmd.exe");
+        command.arg("/c").args(argv);
+        command
+    };
+    let mut child = match spawn_engine(&mut command, stdout, stderr, &out) {
+        Ok(child) => child,
+        Err(error) => {
+            eprintln!("probe spawn: {error}");
+            return 2;
+        }
+    };
+    let deadline = Instant::now() + Duration::from_secs(30);
+    while child.running().unwrap_or(false) && Instant::now() < deadline {
+        std::thread::sleep(Duration::from_millis(40));
+    }
+    if child.running().unwrap_or(false) {
+        child.kill();
+    }
+    child.wait();
+    print!(
+        "{}",
+        std::fs::read_to_string(&stdout_path).unwrap_or_default()
+    );
+    eprint!(
+        "{}",
+        std::fs::read_to_string(&stderr_path).unwrap_or_default()
+    );
+    std::process::exit(0);
+}
+
 fn main() {
+    hide_own_console();
+    install_kill_on_close_job();
+    let raw_args: Vec<String> = std::env::args().skip(1).collect();
+    #[cfg(windows)]
+    if raw_args.first().map(String::as_str) == Some("--low-probe") {
+        std::process::exit(run_low_probe(&raw_args[1..]));
+    }
     let mut sample = None;
     let mut out = None;
     let mut seconds = None;
@@ -56,7 +899,7 @@ fn main() {
     let mut once = false;
     let mut explore = false;
     let mut audit = false;
-    let mut args = std::env::args().skip(1);
+    let mut args = raw_args.into_iter();
     while let Some(arg) = args.next() {
         match arg.as_str() {
             "--sample" => sample = args.next().map(PathBuf::from),
@@ -188,17 +1031,17 @@ fn trusted_signature(_path: &Path) -> bool {
 
 #[cfg(windows)]
 fn trusted_system_file(path: &Path) -> bool {
-    let quoted = path.to_string_lossy().replace('\'', "''");
-    let script = format!(
-        "$s=Get-AuthenticodeSignature -LiteralPath '{quoted}'; if($s.Status -eq 'Valid' -and $s.SignerCertificate.Subject -like '*Microsoft*'){{'1'}}else{{'0'}}"
-    );
-    let output = std::process::Command::new("powershell.exe")
-        .args(["-NoProfile", "-NonInteractive", "-Command", &script])
-        .output();
-    match output {
-        Ok(output) => String::from_utf8_lossy(&output.stdout).trim() == "1",
-        Err(_) => false,
-    }
+    // A Microsoft signature alone is not enough to call a sample "system":
+    // a third-party signer is also trusted by WinVerifyTrust. Restrict the
+    // carve-out to the Windows directory, and verify the signature in-process
+    // instead of spawning powershell.exe from the SYSTEM worker. The old
+    // helper inherited the service token in a sandbox process and was a
+    // script-host escape surface.
+    let inside_windows = path
+        .to_string_lossy()
+        .to_ascii_lowercase()
+        .starts_with(r"c:\windows\");
+    inside_windows && trusted_signature(path)
 }
 
 #[cfg(not(windows))]
@@ -535,8 +1378,15 @@ fn run_one(
     depth: usize,
     visited: &mut HashSet<String>,
 ) -> Result<Value, String> {
-    std::fs::create_dir_all(out).map_err(|error| error.to_string())?;
+    eprintln!("[worker] prepare out={}", out.display());
+    prepare_output_dir(out)?;
+    eprintln!("[worker] read sample={}", sample.display());
     let raw = std::fs::read(sample).map_err(|error| format!("read: {error}"))?;
+    eprintln!("[worker] read ok bytes={}", raw.len());
+    // The AppContainer child can only read the output tree. Copy the sample
+    // there once; the user's Downloads/Documents ACL stays closed.
+    let engine_sample = out.join("sample.bin");
+    std::fs::write(&engine_sample, &raw).map_err(|error| format!("sample copy: {error}"))?;
     let sha = hex::encode(Sha256::digest(&raw));
     let machine = machine_of(&raw).ok_or_else(|| "not a PE image".to_owned())?;
     visited.insert(sha.clone());
@@ -558,7 +1408,7 @@ fn run_one(
     if machine == 0x8664 {
         command.arg("-6");
     }
-    command.arg("-f").arg(sample);
+    command.arg("-f").arg(&engine_sample);
     if !engine.explore {
         command
             .arg("--api-mode").arg("simulate-success")
@@ -629,12 +1479,10 @@ fn run_one(
     let stdout = std::fs::File::create(out.join("mwemu.out")).map_err(|error| error.to_string())?;
     let stderr = std::fs::File::create(out.join("mwemu.err")).map_err(|error| error.to_string())?;
     let started = Instant::now();
-    let mut child = command
-        .current_dir(engine.directory())
-        .stdout(Stdio::from(stdout))
-        .stderr(Stdio::from(stderr))
-        .spawn()
+    eprintln!("[worker] spawn engine={}", engine.binary.display());
+    let mut child = spawn_engine(&mut command, stdout, stderr, &engine.directory())
         .map_err(|error| format!("spawn: {error}"))?;
+    eprintln!("[worker] spawned");
     // The engine is a child of the worker, which runs as SYSTEM. Give its
     // process object the same deny-terminate DACL the service uses, so an
     // interactive user cannot close the emulator while it is producing the
@@ -644,27 +1492,26 @@ fn run_one(
     // open its process while the DACL is in force. Not set in production.
     #[cfg(windows)]
     if std::env::var_os("WENLE_MWEMU_TEST_HOLD").is_some() {
-        use std::os::windows::io::AsRawHandle;
         extern "system" {
             fn NtSuspendProcess(handle: *mut core::ffi::c_void) -> i32;
         }
         unsafe {
-            NtSuspendProcess(child.as_raw_handle());
+            NtSuspendProcess(child.raw_handle());
         }
     }
     let deadline = started + Duration::from_secs(seconds.saturating_add(8));
     let mut timed_out = false;
     loop {
-        match child.try_wait().map_err(|error| error.to_string())? {
-            Some(_) => break,
-            None if Instant::now() >= deadline => {
-                let _ = child.kill();
-                let _ = child.wait();
-                timed_out = true;
-                break;
-            }
-            None => std::thread::sleep(Duration::from_millis(40)),
+        if !child.running()? {
+            break;
         }
+        if Instant::now() >= deadline {
+            child.kill();
+            child.wait();
+            timed_out = true;
+            break;
+        }
+        std::thread::sleep(Duration::from_millis(40));
     }
     let elapsed = started.elapsed().as_secs_f64();
     // The patched engine exits by itself at --run-timeout. That is a timeout

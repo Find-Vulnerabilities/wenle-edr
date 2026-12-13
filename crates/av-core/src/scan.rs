@@ -273,6 +273,11 @@ impl ScanOptions {
     /// covers an archive whose members the gate would never wait for.
     pub fn watcher() -> Self {
         Self {
+            // The watcher has no program waiting behind it, but it is the only
+            // layer that sees a downloaded file before anyone runs it. Inherit
+            // `realtime()`'s `heuristics: false` would make every heuristic-only
+            // dropper read as Clean and the sandbox union would never run.
+            heuristics: true,
             archives: true,
             archive_depth: 3,
             // These are deliberately larger than the gate profile. A watcher

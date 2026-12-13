@@ -26,16 +26,73 @@ an optional CPU-emulator deep scan. No cloud, no telemetry, no feed.
   files in the emulator for behavioural evidence. Manual scans have an
   off-by-default GUI switch; realtime monitoring uses the static+emulator union
   as a forced policy with no off switch.
+- **AppContainer sandbox.** The deep-scan engine runs under an AppContainer
+  token with no capabilities. It has no network by construction (verified
+  `NET_FAIL` for a generic child), reads only the copied sample/engine/maps,
+  writes only its output tree, and has no console window. The installer grants
+  `ALL APPLICATION PACKAGES` read access to the engine and maps, never to the
+  data directory or the user's Downloads folder.
+- **Protected-process caller attestation.** Memory access to LSASS, Winlogon,
+  CSRSS, SMSS, WinInit and Services is stripped by the driver. A caller may keep
+  `PROCESS_VM_READ` only after the service verifies a trusted Microsoft
+  signature, a `System32` path and a narrow image allowlist (WerFault,
+  WerFaultSecure, Task Manager). PowerShell, cmd, rundll32, regsvr32 and
+  SysWOW64 are refused even when Microsoft-signed.
+- **Memory-injection telemetry.** The driver reports cross-process handle
+  rights for RW-only, remote-write, `VM_OPERATION`/protect and
+  `CREATE_THREAD`. The service chains a write/protect followed by a thread
+  creation into `memory/remote-write-then-thread`; a new child process created
+  by its parent and two operations inside 250 ms are suppressed as setup noise.
+- **Registry autostart block.** PersistenceGuard restores autostart state, and
+  the driver refuses Run/RunOnce/Winlogon/IFEO/Active Setup values that name an
+  executable under Downloads, Temp or Users\Public before the value exists.
+  Ordinary installers writing an installed program's path are still allowed.
+- **Network monitoring and block.** The service reads the TCP table, attributes
+  established connections to images, and for an unusual image/non-ordinary port
+  adds a Windows Firewall outbound block for that program and terminates the
+  live process. This is post-connect blocking on a 10-second poll, not an
+  inline WFP callout.
 - **Quarantine.** Detected files can be encrypted into the vault, restored,
   deleted, or kept on disk while access is denied. If an original cannot be
   deleted, the driver blocks it and the user is offered a restart.
 - **PersistenceGuard.** Watches autostart locations (Run/RunOnce, Winlogon,
   scheduled tasks, services, IFEO, Active Setup and others) and restores
   changes while the service runs.
+- **Self-protection.** The service and filter DACLs remove administrator STOP,
+  DELETE and WRITE_DAC; the driver protects its images and strips process
+  termination from ordinary callers; configuration writes are restricted to
+  SYSTEM. This is not a boundary against an offline administrator.
 - **GUI, tray and CLI.** Notifications, quarantine management, scan control and
   a command-line interface for service and driver maintenance.
 - **Rules are local.** A release may carry `rules.avdb`; if it does not, run
   `wenle rules update`. The product compiles and installs the result locally.
+
+## Verification status (1.0.0)
+
+The following were verified on a Windows 11 x64 VM before this revision:
+
+```text
+AppContainer engine: score 0.56, 19,999 instructions, no console
+Generic AppContainer child: NET_FAIL (WSAEACCES 10013)
+Service deep scan -> memdump -> quarantine: malicious, 2.3 MB
+Realtime files examined: 3,520
+Memory telemetry: RW-only 0x3, protect 0x4, thread 0x8
+Chain: remote-write-then-thread and write-then-protect
+Normal CreateProcess comparison: 0 new chain detections
+Registry autostart block: Access denied; installed System32 path allowed
+Network block: firewall=true, terminate=Terminated
+Self-protection: service/filter stop/delete/config denied; driver file retained
+```
+
+Known limits, stated rather than hidden:
+
+```text
+- The driver in this release is test-signed; Secure Boot must be off.
+- Network blocking is post-connect on a 10-second poll, not inline WFP.
+- Registry blocking covers autostart values that point into scratch paths,
+  not every registry write.
+- Self-protection is not a boundary against an offline administrator.
+```
 
 ## Install (new machine)
 

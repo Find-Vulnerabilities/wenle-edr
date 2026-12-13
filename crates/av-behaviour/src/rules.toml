@@ -1,4 +1,4 @@
-﻿# Wenle AV behaviour rules.
+# Wenle AV behaviour rules.
 #
 # These are evaluated over the driver's event stream, not over file bytes:
 # `subject` and `action` say which stream, `path_*` and `detail` narrow the
@@ -1635,13 +1635,13 @@ path_suffix = ["\\mshta.exe"]
 command_line_contains = ["http", "javascript:", "vbscript:"]
 [[rule]]
 id = "BEH-0071"
-name = "LSASS memory read denied"
-description = "A process tried to open lsass.exe with PROCESS_VM_READ; the handle was reduced and the attempt was refused."
+name = "Protected system process access denied"
+description = "A process tried to open a protected Windows process (lsass, winlogon, csrss, smss, wininit, services) with read, write, re-protect or remote-thread rights; those rights were removed and the attempt was reported."
 severity = "critical"
 precision = "exact"
 response = "report"
 score = 80
 subject = "process"
 action = ["process_access_denied"]
-path_suffix = ["lsass.exe"]
+path_suffix = ["lsass.exe", "winlogon.exe", "csrss.exe", "smss.exe", "wininit.exe", "services.exe"]
 

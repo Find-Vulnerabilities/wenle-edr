@@ -89,6 +89,13 @@ const SOURCE: EntrySource = EntrySource::Realtime;
 pub enum RealtimeEvent {
     /// A file that appeared was found to be a detection.
     Detected(Finding),
+    /// A realtime scan completed, clean or not. The host uses this to keep
+    /// `files examined` live; it is separate from `Detected`, which only
+    /// exists when the verdict was not clean.
+    Scanned {
+        /// The file that was examined.
+        path: PathBuf,
+    },
     /// The kernel dropped events for a tree, and the tree has been re-scanned.
     ///
     /// The findings are carried here rather than sent as separate
@@ -348,6 +355,11 @@ impl RealtimeService {
         deep_scan: bool,
     ) -> Result<Self> {
         let plan = WatchPlan::from_config(config, paths);
+        log::info!(
+            "realtime service starting: {} root(s), scan_on_write={}",
+            plan.roots.len(),
+            plan.scan_on_write
+        );
         let exclusions = ExclusionSet::for_paths(paths);
         let window = effective_window(config.debounce_ms);
         let options = scan_options();
@@ -377,6 +389,7 @@ impl RealtimeService {
                 let stop = Arc::clone(&stop);
                 let watch_events = watch.events().clone();
                 move || {
+                    log::info!("realtime scanner thread started");
                     let mut vault = vault;
                     let scanner = Scanner {
                         engine: &engine,
@@ -386,7 +399,23 @@ impl RealtimeService {
                         acts_on_detections: acts,
                         deep_scan,
                     };
-                    let stats = run(&plan, scanner, &watch_events, &out_tx, &stop, window);
+                    let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+                        run(&plan, scanner, &watch_events, &out_tx, &stop, window)
+                    }));
+                    let stats = match result {
+                        Ok(stats) => stats,
+                        Err(_) => {
+                            // A panic in catch-up used to leave the watch threads
+                            // alive with their receiver gone: the status still said
+                            // "watching" while nothing was ever scanned again.
+                            // Report it instead of turning protection into a silent
+                            // no-op, and return the statistics accumulated so far.
+                            log::error!(
+                                "the realtime scanner thread panicked; live scans have stopped"
+                            );
+                            ServiceStats::default()
+                        }
+                    };
                     // The receiver is gone only when `stop` has already given up
                     // on this thread, and there is nothing to do about it then.
                     let _ = totals_tx.send(stats);
@@ -544,7 +573,7 @@ impl Scanner<'_> {
         let second = std::fs::metadata(path).map(|meta| meta.len()).unwrap_or(0);
         if first != second {
             *retry = true;
-            log::debug!(
+            log::warn!(
                 "{} grew from {} to {} bytes while settling; rescan deferred",
                 path.display(),
                 first,
@@ -559,21 +588,38 @@ impl Scanner<'_> {
             .as_deref()
             .is_some_and(|error| error.contains("grew past"))
         {
-            // The file was still being written. Do not count this as a
-            // completed scan or as an unreadable file: put it back in the
-            // debouncer and let it settle.
-            *retry = true;
-            log::debug!(
-                "{} was still growing during its scan; rescan deferred",
-                path.display()
+            log::warn!(
+                "{} changed while being scanned ({}); a suspicious PE still goes to the emulator",
+                path.display(),
+                report.error.as_deref().unwrap_or("unknown")
             );
-            return None;
+            // A suspicious PE whose bytes were moving while the static engine
+            // read it still deserves the emulator: the whole point of the union
+            // is to catch a dropper that is still writing its payload. Clean or
+            // unknown non-PE files keep the old defer behaviour.
+            if !(self.deep_scan
+                && report.kind == av_core::FileKind::Pe
+                && matches!(
+                    report.verdict(),
+                    av_core::Verdict::Suspicious | av_core::Verdict::Unknown
+                ))
+            {
+                *retry = true;
+                return None;
+            }
         }
         // The emulator is expensive (five seconds). Keep it off the static
         // critical path for clean files; static-malicious files are acted on
         // immediately, and suspicious/unknown PE files get the union. Moving
         // every PE onto this path starved the watcher and let writes/scripts
         // through before their scan returned.
+        log::info!(
+            "deep gate path={} kind={:?} verdict={:?} deep_scan={}",
+            path.display(),
+            report.kind,
+            report.verdict(),
+            self.deep_scan
+        );
         if self.deep_scan
             && report.kind == av_core::FileKind::Pe
             && matches!(
@@ -888,6 +934,7 @@ fn handle(
     scanner: &mut Scanner<'_>,
     stop: &AtomicBool,
 ) {
+    log::info!("realtime watch event: {event:?}");
     match event {
         WatchEvent::Changed { root, changes } => {
             *stats.per_root.entry(root).or_default() += changes.len() as u64;
@@ -977,6 +1024,7 @@ fn scan_due(
     out: &Sender<RealtimeEvent>,
     stop: &AtomicBool,
 ) -> bool {
+    log::info!("scan_due path={}", path.display());
     if path.is_dir() {
         let outcome = scanner.tree(path, RESCAN_FILE_LIMIT, stats, stop);
         if outcome.cancelled {
@@ -1047,7 +1095,19 @@ fn scan_due(
         return false;
     }
     let mut retry = false;
-    if let Some(finding) = scanner.file_with_status(path, None, stats, &mut retry) {
+    let finding = scanner.file_with_status(path, None, stats, &mut retry);
+    log::info!(
+        "scan result path={} retry={} finding={}",
+        path.display(),
+        retry,
+        finding.is_some()
+    );
+    if !retry {
+        let _ = out.send(RealtimeEvent::Scanned {
+            path: path.to_path_buf(),
+        });
+    }
+    if let Some(finding) = finding {
         let _ = out.send(RealtimeEvent::Detected(finding));
     }
     if retry {

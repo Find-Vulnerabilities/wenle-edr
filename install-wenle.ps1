@@ -299,9 +299,43 @@ function Protect-ConfigurationAcl {
     }
 }
 
+function Protect-ServiceDacl {
+    # Stop an administrator from deleting the service object outright. The
+    # ordinary stop/change surface stays; DELETE and WRITE_DAC do not.
+    $sddl = 'D:(A;;CCLCSWRPDTLOCRRC;;;SY)(A;;CCLCSWRPDTLOCRRC;;;BA)S:(AU;FA;CCDCLCSWRPWPDTLOCRSDRCWDWO;;;WD)'
+    foreach ($name in 'WenleAvService', 'WenleAvFilter') {
+        & sc.exe sdset $name $sddl | Out-Null
+        if ($LASTEXITCODE -ne 0) {
+            Write-Log "service DACL could not be tightened: $name" 'WARN'
+        } else {
+            Write-Log "service DACL: administrator stop/delete removed: $name"
+        }
+    }
+}
+
+function Grant-AppContainerRead {
+    # The MWEmu engine runs in an AppContainer. AppContainer tokens do not get
+    # ordinary Users access, so the engine and its maps need an explicit read
+    # grant to S-1-15-2-1 (ALL APPLICATION PACKAGES). Read/execute only: the
+    # database, quarantine and configuration stay closed to it.
+    $engine = Join-Path $DataDir 'sandbox\mwemu\bin'
+    if (-not (Test-Path $engine)) {
+        Write-Log "AppContainer engine directory is absent: $engine" 'WARN'
+        return
+    }
+    & icacls.exe $engine /grant '*S-1-15-2-1:(OI)(CI)RX' /T /C /Q | Out-Null
+    if ($LASTEXITCODE -ne 0) {
+        Write-Log 'AppContainer read ACL could not be applied to the engine' 'WARN'
+    } else {
+        Write-Log 'AppContainer read ACL applied to the MWEmu engine and maps'
+    }
+}
+
 function Complete-Install {
     param([hashtable]$State)
     Protect-ConfigurationAcl
+    Protect-ServiceDacl
+    Grant-AppContainerRead
     $State.stage = 'complete'
     $State.completed_at = (Get-Date).ToString('o')
     Save-State $State

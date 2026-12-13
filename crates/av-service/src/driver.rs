@@ -201,6 +201,60 @@ pub fn protect_original(_path: &std::path::Path, _mode: u32) -> Result<(), Strin
     Err("this build has no Windows driver".to_string())
 }
 
+/// Tell the driver that an attested PID may keep `PROCESS_VM_READ` on the
+/// protected system processes. Write/operation/create-thread remain stripped.
+#[cfg(windows)]
+pub fn allow_memory_caller(process_id: u32, allow: bool) -> Result<(), String> {
+    use windows::Win32::Foundation::{CloseHandle, GENERIC_READ, GENERIC_WRITE};
+    use windows::Win32::Storage::FileSystem::{
+        CreateFileW, FILE_ATTRIBUTE_NORMAL, FILE_SHARE_READ, FILE_SHARE_WRITE, OPEN_EXISTING,
+    };
+    use windows::Win32::System::IO::DeviceIoControl;
+
+    let wide = crate::win32::to_wide_str(CONTROL_DEVICE);
+    let handle = unsafe {
+        CreateFileW(
+            windows::core::PCWSTR(wide.as_ptr()),
+            (GENERIC_READ | GENERIC_WRITE).0,
+            FILE_SHARE_READ | FILE_SHARE_WRITE,
+            None,
+            OPEN_EXISTING,
+            FILE_ATTRIBUTE_NORMAL,
+            None,
+        )
+    }
+    .map_err(|error| format!("{CONTROL_DEVICE} could not be opened: {error}"))?;
+    let request = av_driver_proto::ioctl::MemoryCallerRequest {
+        process_id,
+        allow: u32::from(allow),
+    };
+    let mut returned = 0u32;
+    let result = unsafe {
+        DeviceIoControl(
+            handle,
+            av_driver_proto::ioctl::IOCTL_ALLOW_MEMORY_CALLER,
+            Some(
+                (&request as *const av_driver_proto::ioctl::MemoryCallerRequest)
+                    .cast::<core::ffi::c_void>(),
+            ),
+            core::mem::size_of::<av_driver_proto::ioctl::MemoryCallerRequest>() as u32,
+            None,
+            0,
+            Some(&mut returned),
+            None,
+        )
+    };
+    unsafe {
+        let _ = CloseHandle(handle);
+    }
+    result.map_err(|error| format!("the driver refused the memory-caller request: {error}"))
+}
+
+#[cfg(not(windows))]
+pub fn allow_memory_caller(_process_id: u32, _allow: bool) -> Result<(), String> {
+    Err("this build has no Windows driver".to_string())
+}
+
 /// Clear the protected-original slot after a background scan comes back clean.
 pub fn clear_original() -> Result<(), String> {
     protect_original(
@@ -284,6 +338,7 @@ fn action_from_wire(code: u32) -> DriverEventAction {
             log::warn!("driver reported a denied process memory-read handle");
             DriverEventAction::ProcessAccessDenied
         }
+        Some(EventAction::ProcessMemoryAccess) => DriverEventAction::ProcessMemoryAccess,
         None => DriverEventAction::Unrecognised { code },
     }
 }

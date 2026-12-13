@@ -852,6 +852,11 @@ pub enum DriverEventAction {
     /// An attempt to open a process with `PROCESS_VM_READ` was reduced to a
     /// handle without that right. `path` is the target image.
     ProcessAccessDenied,
+    /// A cross-process handle carried write/protect/thread rights.
+    ///
+    /// `parent_process_id` is the target process, `detail` is the
+    /// `av_driver_proto::event::EventAction::MEMORY_*` bitmask.
+    ProcessMemoryAccess,
     /// An action code this build does not define, carried rather than dropped.
     Unrecognised {
         /// The wire code, so a reader can log it and a later build can name it.

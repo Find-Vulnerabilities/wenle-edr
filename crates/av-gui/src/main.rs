@@ -274,10 +274,9 @@ fn ensure_elevated() -> bool {
 fn main() -> std::process::ExitCode {
     trace("main");
     init_logging();
-    if !ensure_elevated() {
-        trace("elevation-failed");
-        return std::process::ExitCode::FAILURE;
-    }
+    // The GUI talks to the privileged service over its control pipe. It
+    // deliberately runs as the interactive user instead of forcing a second
+    // UAC prompt, which the service prompt policy may refuse.
     trace("elevated");
     let args = Args::parse();
     trace("args");

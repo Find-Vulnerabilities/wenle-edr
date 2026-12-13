@@ -109,6 +109,8 @@ pub enum Action {
     RegistryChanged,
     /// A handle open with `PROCESS_VM_READ` was denied or stripped.
     ProcessAccessDenied,
+    /// A cross-process handle carried write/protect/thread rights.
+    ProcessMemoryAccess,
 }
 
 impl Action {
@@ -130,6 +132,7 @@ impl Action {
             av_ipc::DriverEventAction::FileDeleted => Some(Action::FileDeleted),
             av_ipc::DriverEventAction::RegistryChanged => Some(Action::RegistryChanged),
             av_ipc::DriverEventAction::ProcessAccessDenied => Some(Action::ProcessAccessDenied),
+            av_ipc::DriverEventAction::ProcessMemoryAccess => Some(Action::ProcessMemoryAccess),
             av_ipc::DriverEventAction::Unrecognised { .. } => None,
         }
     }
@@ -149,6 +152,7 @@ impl Action {
             Action::FileDeleted => "file_deleted",
             Action::RegistryChanged => "registry_changed",
             Action::ProcessAccessDenied => "process_access_denied",
+            Action::ProcessMemoryAccess => "process_memory_access",
         }
     }
 }

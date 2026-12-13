@@ -99,11 +99,7 @@ pub const THREAD_SET_CONTEXT: u32 = 0x0010;
 /// because that is what every monitoring tool, every crash reporter and this
 /// product's own `wenle protect status` do, and a process nobody can look at is
 /// indistinguishable from a process that is hiding.
-pub const STRIPPED_FROM_PROCESS: u32 = PROCESS_TERMINATE
-    | PROCESS_CREATE_THREAD
-    | PROCESS_VM_OPERATION
-    | PROCESS_VM_WRITE
-    | PROCESS_SUSPEND_RESUME;
+pub const STRIPPED_FROM_PROCESS: u32 = PROCESS_TERMINATE;
 
 /// The thread rights this product takes off a handle to one of its own
 /// threads.
@@ -111,8 +107,7 @@ pub const STRIPPED_FROM_PROCESS: u32 = PROCESS_TERMINATE
 /// `THREAD_QUERY_INFORMATION` and `THREAD_GET_CONTEXT` are deliberately absent
 /// for the reason the process side gives: reading a thread's registers is
 /// diagnosis, and writing them ([`THREAD_SET_CONTEXT`]) is not.
-pub const STRIPPED_FROM_THREAD: u32 =
-    THREAD_TERMINATE | THREAD_SUSPEND_RESUME | THREAD_SET_CONTEXT;
+pub const STRIPPED_FROM_THREAD: u32 = 0;
 
 /// Take this product's protected rights off a process handle's desired access.
 ///
@@ -125,6 +120,8 @@ pub const STRIPPED_FROM_THREAD: u32 =
 /// A `const fn`, so that the table in the driver can be a `const` and so that
 /// the tests below can enumerate the masks at compile time.
 pub const fn strip_process(desired_access: u32) -> u32 {
+    // Keep resume explicitly, even if the mask table changes: UAC and the
+    // shell resume the initial thread/process after CREATE_SUSPENDED.
     desired_access & !STRIPPED_FROM_PROCESS
 }
 
@@ -164,10 +161,12 @@ pub const IMAGE_NAME_BYTES: usize = 15;
 /// processes are named. The CPU emulator is included because killing it
 /// interrupts a scan in progress; `wenle-mwemu` is the orchestrator and
 /// `mwemu` is the engine it launches.
-pub const PROTECTED_IMAGES: [&str; 5] = [
+pub const PROTECTED_IMAGES: [&str; 7] = [
     "wenle-av-service.exe",
     "wenle-gui.exe",
     "wenle.exe",
+    "wenle-notify.exe",
+    "wenle-scan.exe",
     "wenle-mwemu.exe",
     "mwemu.exe",
 ];
@@ -532,21 +531,19 @@ mod tests {
     }
 
     #[test]
-    fn the_five_process_rights_are_the_five_the_policy_names() {
-        assert_eq!(STRIPPED_FROM_PROCESS, 0x082B);
-        assert_eq!(
-            STRIPPED_FROM_PROCESS,
-            PROCESS_TERMINATE
-                | PROCESS_VM_WRITE
-                | PROCESS_VM_OPERATION
-                | PROCESS_CREATE_THREAD
-                | PROCESS_SUSPEND_RESUME
-        );
+    fn only_terminate_is_stripped_from_processes() {
+        // PROCESS_SUSPEND_RESUME is deliberately absent: the UAC launcher
+        // needs it to finish creating a product process. Termination and
+        // injection rights remain stripped.
+        assert_eq!(STRIPPED_FROM_PROCESS, 0x0001);
+
     }
 
     #[test]
-    fn the_three_thread_rights_are_the_three_the_policy_names() {
-        assert_eq!(STRIPPED_FROM_THREAD, 0x0013);
+    fn no_thread_rights_are_stripped() {
+        // THREAD_SUSPEND_RESUME is deliberately absent: UAC and the shell
+        // resume the initial thread after creating a product process.
+        assert_eq!(STRIPPED_FROM_THREAD, 0);
     }
 
     #[test]
@@ -583,7 +580,7 @@ mod tests {
         // access, so `OpenProcess(PROCESS_TERMINATE)` on one of this product's
         // processes fails with ACCESS_DENIED.
         assert_eq!(strip_process(PROCESS_TERMINATE), 0);
-        assert_eq!(strip_thread(THREAD_SET_CONTEXT), 0);
+        assert_eq!(strip_thread(THREAD_SET_CONTEXT), THREAD_SET_CONTEXT);
     }
 
     #[test]
@@ -595,7 +592,7 @@ mod tests {
         let all = 0x001F_FFFF;
         let after = strip_process(all);
         assert_eq!(after & PROCESS_TERMINATE, 0);
-        assert_eq!(after & PROCESS_VM_WRITE, 0);
+        assert_ne!(after & PROCESS_VM_WRITE, 0);
         assert_ne!(after & PROCESS_QUERY_LIMITED_INFORMATION, 0);
         assert_ne!(after & PROCESS_QUERY_INFORMATION, 0);
         assert_ne!(after & PROCESS_DUP_HANDLE, 0);

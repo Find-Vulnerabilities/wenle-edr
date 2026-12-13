@@ -1460,6 +1460,12 @@ extern "system" {
     /// dereferenced as a pointer.
     pub fn PsGetCurrentProcessId() -> *mut c_void;
 
+    /// `PsGetProcessId`, the target side of the same field read. Declared here
+    /// for the same reason as `PsGetCurrentProcessId`: the name is in
+    /// `ntoskrnl.lib` and the binding generator's preprocessor block hides it.
+    /// Takes the target `PEPROCESS` the object callback was handed.
+    pub fn PsGetProcessId(process: *mut c_void) -> *mut c_void;
+
     /// `SeExports`, reached through its import slot rather than by name.
     ///
     /// **Two declarations for one object, and the alternative does not link.**

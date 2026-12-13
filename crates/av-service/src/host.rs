@@ -258,6 +258,17 @@ fn behaviour_model_from_environment() -> Option<av_behaviour::Model> {
     }
 }
 
+/// One (caller, target) pair's memory-access history.
+#[derive(Debug, Clone, Copy)]
+struct MemoryChain {
+    /// `ProcessMemoryAccess` bits seen inside the window.
+    seen: u32,
+    /// When the window started.
+    at: std::time::Instant,
+    /// Whether this pair has already produced a chain detection.
+    reported: bool,
+}
+
 /// The service's state.
 #[derive(Debug)]
 pub struct Host {
@@ -291,6 +302,12 @@ pub struct Host {
     /// it. Filled from the process starts the driver reported; a process that
     /// started before the service was listening is class 8, "not known".
     behaviour_images: std::collections::HashMap<u32, u8>,
+    /// Last memory-access telemetry per (caller, target), for the injection
+    /// chain. The driver reports handles, not operations; the chain is what
+    /// turns "wrote into" and "created a thread in" into one story.
+    memory_chain: std::collections::HashMap<(u32, u32), MemoryChain>,
+    /// When each pid was reported started, for the chain's new-process gate.
+    process_started_at: std::collections::HashMap<u32, Instant>,
     /// When a process start was last reported, and whether the silence has
     /// already been reported. A driver whose process notifications have stopped
     /// looks exactly like a machine where nothing starts; this makes the
@@ -471,6 +488,8 @@ pub struct Host {
     running_scanned: u64,
     /// Files examined by scans that have finished.
     finished_files: u64,
+    /// Files examined by the realtime scanner.
+    realtime_files: u64,
     /// The next scan identifier.
     next_scan: u64,
     /// Where the process is in its life.
@@ -753,6 +772,8 @@ impl Host {
             behaviour_log: crate::behaviour_log::from_environment(),
             behaviour_last: std::collections::HashMap::new(),
             behaviour_images: std::collections::HashMap::new(),
+            memory_chain: std::collections::HashMap::new(),
+            process_started_at: std::collections::HashMap::new(),
             last_process_event: None,
             process_gap_warned: false,
             behaviour_model: behaviour_model_from_environment(),
@@ -789,6 +810,7 @@ impl Host {
             scan_omitted: 0,
             running_scanned: 0,
             finished_files: 0,
+            realtime_files: 0,
             next_scan: 0,
             state: ServiceState::Starting,
             self_protection: None,
@@ -913,7 +935,7 @@ impl Host {
             realtime: self.realtime_with_process_watch(),
             quarantine_items: self.vault.entries().len(),
             scans_running: usize::from(self.scan.is_some()),
-            files_examined: self.finished_files + self.running_scanned,
+            files_examined: self.finished_files + self.running_scanned + self.realtime_files,
             tamper: self.tamper_state(),
         }
     }
@@ -2054,6 +2076,36 @@ impl Host {
                             .map(|path| path.display().to_string())
                             .unwrap_or_default()
                     );
+                    if let Some(image) = reported.path.as_deref() {
+                        if let Ok(bytes) = std::fs::read(image) {
+                            if let av_authenticode::Verdict::Trusted(proof) =
+                                av_authenticode::verify_bytes(&bytes)
+                            {
+                                let decision = crate::caller_policy::decide(
+                                    image,
+                                    true,
+                                    &proof.subject,
+                                );
+                                if decision.allowed() {
+                                    match crate::driver::allow_memory_caller(
+                                        reported.process_id,
+                                        true,
+                                    ) {
+                                        Ok(()) => log::warn!(
+                                            "attested protected-memory caller pid={} path={} signer=\"{}\"",
+                                            reported.process_id,
+                                            image.display(),
+                                            proof.subject
+                                        ),
+                                        Err(error) => log::warn!(
+                                            "attested caller pid={} could not be allowlisted: {error}",
+                                            reported.process_id
+                                        ),
+                                    }
+                                }
+                            }
+                        }
+                    }
                     self.note_process_start(reported.process_id, reported.path.clone());
                     note_hidden_candidate(reported.process_id);
                     continue;
@@ -2192,7 +2244,158 @@ impl Host {
     /// different question from "which process did this". The process is in the
     /// log line and in `rules`/`score`; giving it a field that means something
     /// else would be the kind of overloading that ends up rendered as a path.
-    fn observe_behaviour(&mut self, event: &av_ipc::DriverEvent, out: &mut Vec<Event>) {
+    fn observe_memory_chain(&mut self, event: &av_ipc::DriverEvent, out: &mut Vec<Event>) {
+    use av_driver_proto::event::EventAction as WireAction;
+    let caller = event.process_id;
+    let target = event.parent_process_id;
+    let flags = event.detail;
+    let target_name = event
+        .path
+        .as_ref()
+        .map(|path| path.to_string_lossy().into_owned())
+        .unwrap_or_else(|| format!("pid {target}"));
+    log::debug!(
+        "memory telemetry: caller={caller} target={target} name={target_name} flags={flags:#x}"
+    );
+
+    let now = Instant::now();
+    if self
+        .process_started_at
+        .get(&target)
+        .is_some_and(|started| now.duration_since(*started) < Duration::from_secs(5))
+    {
+        // A parent opening its new child with full rights is how CreateProcess
+        // works, not an injection. The chain is only meaningful against a
+        // process that was already running before the caller touched it.
+        return;
+    }
+    let entry = self
+        .memory_chain
+        .entry((caller, target))
+        .or_insert(MemoryChain {
+            seen: 0,
+            at: now,
+            reported: false,
+        });
+    if now.duration_since(entry.at) > Duration::from_secs(15) {
+        entry.seen = 0;
+        entry.at = now;
+        entry.reported = false;
+    }
+    let previous = entry.seen;
+    let write = flags & WireAction::MEMORY_REMOTE_WRITE != 0;
+    let protect = flags & WireAction::MEMORY_PROTECT != 0;
+    let thread = flags & WireAction::MEMORY_THREAD != 0;
+    entry.seen |= flags;
+    let elapsed = now.duration_since(entry.at);
+
+    let chain = if elapsed < Duration::from_millis(250) {
+        // CreateProcess performs its opens back to back. A real injection
+        // sequence has distinct operations, so two events inside a quarter
+        // second are process setup, not a chain.
+        None
+    } else if thread && (previous & (WireAction::MEMORY_REMOTE_WRITE | WireAction::MEMORY_PROTECT)) != 0 {
+        Some("memory/remote-write-then-thread")
+    } else if protect && (previous & WireAction::MEMORY_REMOTE_WRITE) != 0 {
+        Some("memory/write-then-protect")
+    } else if write && (previous & WireAction::MEMORY_THREAD) != 0 {
+        Some("memory/thread-then-write")
+    } else {
+        None
+    };
+    let Some(rule) = chain else {
+        return;
+    };
+    if entry.reported {
+        return;
+    }
+    entry.reported = true;
+    log::warn!(
+        "memory chain: rule={rule} caller={caller} target={target} name={target_name} seen={:#x}",
+        entry.seen
+    );
+    let path = event
+        .path
+        .clone()
+        .unwrap_or_else(|| PathBuf::from(format!("pid-{target}")));
+    out.push(Event::Detection(Detection {
+        file_name: file_name_of(&path),
+        path,
+        verdict: Verdict::Suspicious,
+        score: 90,
+        severity: av_core::Severity::High,
+        threat: None,
+        rules: vec![rule.to_string()],
+        action: DetectionAction::Reported,
+        source: EntrySource::Behaviour,
+        size: 0,
+        at: Utc::now(),
+        in_process: None,
+        terminated: false,
+        phase: Phase::observed(EntrySource::Behaviour, false),
+    }));
+}
+
+fn observe_behaviour(&mut self, event: &av_ipc::DriverEvent, out: &mut Vec<Event>) {
+    if event.action == DriverEventAction::ProcessMemoryAccess {
+        self.observe_memory_chain(event, out);
+    }
+    if event.action == DriverEventAction::ProcessAccessDenied {
+        // The driver's `process_id` on this action is the caller whose handle
+        // was stripped; `path` is the protected target. Resolve the caller and
+        // record what its image proves before any allowlist decision is made.
+        if let Some(caller) = crate::win32::process_image(event.process_id) {
+            let verdict = std::fs::read(&caller)
+                .ok()
+                .map(|bytes| av_authenticode::verify_bytes(&bytes));
+            match verdict {
+                Some(av_authenticode::Verdict::Trusted(proof)) => {
+                    let decision =
+                        crate::caller_policy::decide(&caller, true, &proof.subject);
+                    log::warn!(
+                        "protected access denied: caller pid={} path={} signer=\"{}\" allowlisted={} reason=\"{}\" target={:?}",
+                        event.process_id,
+                        caller.display(),
+                        proof.subject,
+                        decision.allowed(),
+                        decision.reason(),
+                        event.path
+                    );
+                }
+                Some(av_authenticode::Verdict::Untrusted { proof, .. }) => {
+                    let decision =
+                        crate::caller_policy::decide(&caller, false, &proof.subject);
+                    log::warn!(
+                        "protected access denied: caller pid={} path={} signer=\"{}\" allowlisted={} reason=\"{}\" target={:?}",
+                        event.process_id,
+                        caller.display(),
+                        proof.subject,
+                        decision.allowed(),
+                        decision.reason(),
+                        event.path
+                    );
+                }
+                Some(verdict) => log::warn!(
+                    "protected access denied: caller pid={} path={} verdict={verdict:?} target={:?}",
+                    event.process_id,
+                    caller.display(),
+                    event.path
+                ),
+                None => log::warn!(
+                    "protected access denied: caller pid={} path={} image could not be read; target={:?}",
+                    event.process_id,
+                    caller.display(),
+                    event.path
+                ),
+            }
+        } else {
+            log::warn!(
+                "protected access denied: caller pid={} has already exited; target={:?}",
+                event.process_id,
+                event.path
+            );
+        }
+    }
         // A file's own writers commonly emit several write notifications for
         // one save (metadata, then data, then a flush). The driver reports the
         // path, and all of them reach the rules and the story model. Coalesce
@@ -2810,6 +3013,12 @@ impl Host {
     /// it is bounded; what is dropped here is dropped for a reason and is
     /// counted by the driver's own drop counter.
     fn note_process_start(&mut self, pid: u32, path: Option<PathBuf>) {
+        self.process_started_at.insert(pid, Instant::now());
+        if self.process_started_at.len() > 4096 {
+            let now = Instant::now();
+            self.process_started_at
+                .retain(|_, at| now.duration_since(*at) < Duration::from_secs(300));
+        }
         if !self.loaded.config.realtime.scan_on_process_start {
             return;
         }
@@ -3789,6 +3998,9 @@ impl Host {
     /// be the one that dropped the important one.
     fn absorb_realtime(&mut self, event: RealtimeEvent, out: &mut Vec<Event>) {
         match event {
+            RealtimeEvent::Scanned { .. } => {
+                self.realtime_files = self.realtime_files.saturating_add(1);
+            }
             RealtimeEvent::Detected(finding) => {
                 if self.allowed(&finding.path) {
                     return;

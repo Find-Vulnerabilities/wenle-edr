@@ -1144,27 +1144,42 @@ command_line: None,
     }
 
     #[test]
-    fn a_denied_lsass_memory_handle_fires_the_lsass_rule() {
-        let mut engine = builtin().expect("the shipped rules parse");
-        let event = av_ipc::DriverEvent {
-            sequence: 1,
-            timestamp_100ns: 20_000 * TICKS_PER_SECOND,
-            action: av_ipc::DriverEventAction::ProcessAccessDenied,
-            subject: av_ipc::DriverSubject::Process,
-            path: Some(std::path::PathBuf::from("lsass.exe")),
-            process_id: 4242,
-            parent_process_id: 4,
-            thread_id: 0,
-            detail: 0x1010,
-            value: None,
-            command_line: None,
-            driver_state: None,
-        };
-        let findings = engine.observe_driver(&event);
-        assert!(
-            findings.iter().any(|finding| finding.rule_id == "BEH-0071"),
-            "LSASS handle denial did not fire BEH-0071: {findings:?}"
-        );
+    fn a_denied_protected_system_memory_handle_fires_the_rule() {
+        let names = [
+            "lsass.exe",
+            "winlogon.exe",
+            "csrss.exe",
+            "smss.exe",
+            "wininit.exe",
+            "services.exe",
+        ];
+        for name in names {
+            let mut engine = builtin().expect("the shipped rules parse");
+            let event = av_ipc::DriverEvent {
+                sequence: 1,
+                timestamp_100ns: 20_000 * TICKS_PER_SECOND,
+                action: av_ipc::DriverEventAction::ProcessAccessDenied,
+                subject: av_ipc::DriverSubject::Process,
+                path: Some(std::path::PathBuf::from(name)),
+                process_id: 4242,
+                parent_process_id: 4,
+                thread_id: 0,
+                detail: 0x1010,
+                value: None,
+                command_line: None,
+                driver_state: None,
+            };
+            let findings = engine.observe_driver(&event);
+            let finding = findings
+                .iter()
+                .find(|finding| finding.rule_id == "BEH-0071")
+                .unwrap_or_else(|| panic!("{name} handle denial did not fire BEH-0071: {findings:?}"));
+            assert_eq!(
+                finding.response,
+                crate::Response::Report,
+                "BEH-0071 must only report: a legitimate tool reading one of these processes must not be killed"
+            );
+        }
     }
 
     #[test]

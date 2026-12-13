@@ -239,6 +239,9 @@ fn action_class(action: Action) -> usize {
         // the existing ten-slot feature width so the sequence model does not
         // change shape for one new driver action.
         Action::ProcessAccessDenied => 4,
+        // Telemetry is evidence in the same slot as a denied read; the chain
+        // is decided by the service, not by widening the model's feature map.
+        Action::ProcessMemoryAccess => 4,
     }
 }
 

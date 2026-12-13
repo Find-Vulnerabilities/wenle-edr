@@ -461,6 +461,18 @@ unsafe extern "system" fn control_dispatch(irp: *mut IRP) -> i32 {
         status = STATUS_SUCCESS;
     } else if code == av_driver_proto::ioctl::IOCTL_PROTECT_ORIGINAL {
         status = unsafe { crate::set_protected_original(buffer, input_length) };
+    } else if code == av_driver_proto::ioctl::IOCTL_ALLOW_MEMORY_CALLER
+        && input_length
+            >= core::mem::size_of::<av_driver_proto::ioctl::MemoryCallerRequest>() as u32
+        && !buffer.is_null()
+    {
+        let request = unsafe {
+            core::ptr::read_unaligned(
+                buffer.cast::<av_driver_proto::ioctl::MemoryCallerRequest>(),
+            )
+        };
+        crate::allow_memory_caller(request.process_id, request.allow != 0);
+        status = STATUS_SUCCESS;
     }
     unsafe {
         (*irp).IoStatus.Anonymous.Status = status;

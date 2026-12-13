@@ -455,6 +455,46 @@ static NEXT_REQUEST_ID: AtomicU64 = AtomicU64::new(1);
 /// The next event sequence number, on the same reasoning as the request id.
 static NEXT_EVENT_SEQUENCE: AtomicU64 = AtomicU64::new(1);
 
+/// PIDs the service has attested as allowed to read the protected system
+/// processes. The table is fixed and small on purpose: it is a diagnostic
+/// allowlist, not a general policy store. Zero means empty.
+static MEMORY_CALLERS: [AtomicU32; 16] = [const { AtomicU32::new(0) }; 16];
+
+fn allow_memory_caller(process_id: u32, allow: bool) {
+    if process_id == 0 || process_id == 4 {
+        return;
+    }
+    if allow {
+        for slot in &MEMORY_CALLERS {
+            let current = slot.load(Ordering::Acquire);
+            if current == process_id {
+                return;
+            }
+            if current == 0
+                && slot
+                    .compare_exchange(0, process_id, Ordering::AcqRel, Ordering::Acquire)
+                    .is_ok()
+            {
+                return;
+            }
+        }
+    } else {
+        for slot in &MEMORY_CALLERS {
+            if slot.load(Ordering::Acquire) == process_id {
+                let _ =
+                    slot.compare_exchange(process_id, 0, Ordering::AcqRel, Ordering::Acquire);
+            }
+        }
+    }
+}
+
+fn memory_caller_allowed(process_id: u32) -> bool {
+    process_id != 0
+        && MEMORY_CALLERS
+            .iter()
+            .any(|slot| slot.load(Ordering::Acquire) == process_id)
+}
+
 /// What `PsSetCreateProcessNotifyRoutineEx` answered in `DriverEntry`.
 ///
 /// Kept rather than discarded, and the whole reason is the sentence a discarded
@@ -1183,6 +1223,62 @@ unsafe fn blocked_driver_image(argument2: *mut c_void, path: &mut [u16]) -> bool
         .any(|name| ends_with_ascii_ci(text, core::str::from_utf8(name).unwrap_or("")))
 }
 
+/// Refuse an autostart value whose payload lives in a user-writable scratch
+/// directory.
+///
+/// This is deliberately narrower than "protect the Run key". Installers write
+/// Run values constantly, and blocking the key would break them. What is
+/// refused is the shape of a staged launch: a Run/RunOnce/Winlogon/IFEO/
+/// Active Setup value naming a program under Downloads, Temp, or Public.
+unsafe fn blocked_persistence_write(argument2: *mut c_void, path: &mut [u16]) -> bool {
+    let info = argument2.cast::<flt::RegSetValueKeyInformation>();
+    if info.is_null() {
+        return false;
+    }
+    let (object, value_name, kind, data, bytes) = unsafe {
+        (
+            (*info).object,
+            (*info).value_name,
+            (*info).value_type,
+            (*info).data,
+            (*info).data_size,
+        )
+    };
+    if !matches!(kind, flt::REG_SZ | flt::REG_EXPAND_SZ) || data.is_null() || bytes < 2 {
+        return false;
+    }
+    let Some(units) = (unsafe { named_value_path(object, value_name, path) }) else {
+        return false;
+    };
+    let key = &path[..units];
+    let autostart = contains_ascii_ci(key, "\\currentversion\\run\\")
+        || contains_ascii_ci(key, "\\currentversion\\runonce\\")
+        || contains_ascii_ci(key, "\\winlogon\\")
+        || contains_ascii_ci(key, "\\image file execution options\\")
+        || contains_ascii_ci(key, "\\active setup\\installed components\\");
+    if !autostart {
+        return false;
+    }
+    let text = unsafe {
+        core::slice::from_raw_parts(data.cast::<u16>(), (bytes / 2) as usize)
+    };
+    let text = match text.iter().position(|unit| *unit == 0) {
+        Some(end) => &text[..end],
+        None => text,
+    };
+    let scratch = contains_ascii_ci(text, "\\downloads\\")
+        || contains_ascii_ci(text, "\\temp\\")
+        || contains_ascii_ci(text, "\\users\\public\\");
+    let executable = contains_ascii_ci(text, ".exe")
+        || contains_ascii_ci(text, ".dll")
+        || contains_ascii_ci(text, ".ps1")
+        || contains_ascii_ci(text, ".bat")
+        || contains_ascii_ci(text, ".cmd")
+        || contains_ascii_ci(text, ".vbs")
+        || contains_ascii_ci(text, ".js");
+    scratch && executable
+}
+
 unsafe extern "system" fn registry_notify(
     _callback_context: *mut c_void,
     argument1: *mut c_void,
@@ -1208,6 +1304,9 @@ unsafe extern "system" fn registry_notify(
             return STATUS_ACCESS_DENIED;
         }
         if unsafe { blocked_association_write(argument2, &mut guarded) } {
+            return STATUS_ACCESS_DENIED;
+        }
+        if unsafe { blocked_persistence_write(argument2, &mut guarded) } {
             return STATUS_ACCESS_DENIED;
         }
     }
@@ -2114,6 +2213,7 @@ unsafe extern "C" fn process_notify(
             pending.event.action,
             pending.event.process_id,
             pending.parent_process_id,
+            pending.event.detail,
             &pending.path[..pending.units as usize],
         );
         flt::ExFreePoolWithTag(block.cast::<c_void>(), flt::PROCESS_EVENT_TAG);
@@ -3441,12 +3541,71 @@ unsafe fn protect_handle(
     // the object manager holds.
     let field = unsafe { core::slice::from_raw_parts(name, IMAGE_NAME_BYTES) };
 
-    // LSASS is a credential store. Reduce a PROCESS_VM_READ handle before the
-    // access check grants it, then report the refusal to the service so the
-    // behaviour rule has an event to name. The handle is not rejected (a
-    // removal-only callback cannot reject); it is granted without the right
-    // that ReadProcessMemory needs.
-    if named_image(field, b"lsass.exe") {
+    // Read/write/protect/thread telemetry for every cross-process handle, not
+    // only the protected system targets. The decision below may still strip a
+    // protected target; this event is what lets the service see an injection
+    // sequence even when the target is an ordinary program.
+    if matches!(target, Target::Process) && !info.Parameters.is_null() {
+        let requested = unsafe { (*info.Parameters).CreateHandleInformation.DesiredAccess };
+        const PROCESS_CREATE_THREAD: u32 = 0x0002;
+        const PROCESS_VM_OPERATION: u32 = 0x0008;
+        const PROCESS_VM_READ: u32 = 0x0010;
+        const PROCESS_VM_WRITE: u32 = 0x0020;
+        let rw_only = requested & (PROCESS_VM_READ | PROCESS_VM_WRITE)
+            == (PROCESS_VM_READ | PROCESS_VM_WRITE)
+            && requested & (PROCESS_VM_OPERATION | PROCESS_CREATE_THREAD) == 0;
+        let mut flags = 0u32;
+        if rw_only {
+            flags |= EventAction::MEMORY_RW_ONLY;
+        }
+        if requested & PROCESS_VM_WRITE != 0 {
+            flags |= EventAction::MEMORY_REMOTE_WRITE;
+        }
+        if requested & PROCESS_VM_OPERATION != 0 {
+            flags |= EventAction::MEMORY_PROTECT;
+        }
+        if requested & PROCESS_CREATE_THREAD != 0 {
+            flags |= EventAction::MEMORY_THREAD;
+        }
+        if flags != 0 {
+            let caller_process_id =
+                unsafe { flt::PsGetCurrentProcessId() } as usize as u32;
+            let target_process_id =
+                unsafe { flt::PsGetProcessId(process.cast::<c_void>()) } as usize as u32;
+            let mut target_path = [0u16; 16];
+            let mut target_units = 0usize;
+            for &unit in field {
+                if unit == 0 || target_units == target_path.len() {
+                    break;
+                }
+                target_path[target_units] = u16::from(unit);
+                target_units += 1;
+            }
+            defer_process_memory_event(
+                caller_process_id,
+                target_process_id,
+                flags,
+                &target_path[..target_units],
+            );
+        }
+    }
+
+    // The credential/system stores. Remove every right that can read, write
+    // into, re-protect, or execute code in them before the access check grants
+    // the handle, then report the refusal to the service so the behaviour rule
+    // has an event to name. The handle is not rejected (a removal-only callback
+    // cannot reject); it is granted without those rights. PROCESS_QUERY_* and
+    // PROCESS_SUSPEND_RESUME stay, so ordinary inspection and UAC/SCM lifecycle
+    // operations keep working.
+    const MEMORY_PROTECTED: [&[u8]; 6] = [
+        b"lsass.exe",
+        b"winlogon.exe",
+        b"csrss.exe",
+        b"smss.exe",
+        b"wininit.exe",
+        b"services.exe",
+    ];
+    if let Some(target) = MEMORY_PROTECTED.iter().find(|name| named_image(field, name)) {
         let caller = unsafe { wdk_sys::ntddk::IoGetCurrentProcess() };
         if caller != process {
             let caller_name =
@@ -3459,20 +3618,32 @@ unsafe fn protect_handle(
                 // SAFETY: the create arm is live for the operation checked at
                 // the top of this function; this callback is its only writer.
                 let create = unsafe { &mut (*info.Parameters).CreateHandleInformation };
+                const PROCESS_CREATE_THREAD: u32 = 0x0002;
+                const PROCESS_VM_OPERATION: u32 = 0x0008;
                 const PROCESS_VM_READ: u32 = 0x0010;
+                const PROCESS_VM_WRITE: u32 = 0x0020;
+                const MEMORY_RIGHTS: u32 =
+                    PROCESS_CREATE_THREAD | PROCESS_VM_OPERATION | PROCESS_VM_READ | PROCESS_VM_WRITE;
+                const DANGEROUS_RIGHTS: u32 =
+                    PROCESS_CREATE_THREAD | PROCESS_VM_OPERATION | PROCESS_VM_WRITE;
                 let requested = create.DesiredAccess;
-                if requested & PROCESS_VM_READ != 0 {
-                    create.DesiredAccess &= !PROCESS_VM_READ;
-                    let mut path = [0u16; 10];
+                let caller_process_id =
+                    unsafe { flt::PsGetCurrentProcessId() } as usize as u32;
+                if memory_caller_allowed(caller_process_id) {
+                    // Attested diagnostic caller: it may read, but it still
+                    // must not write, change protection, or create a remote
+                    // thread. No event is emitted for a permitted read.
+                    create.DesiredAccess &= !DANGEROUS_RIGHTS;
+                } else if requested & MEMORY_RIGHTS != 0 {
+                    create.DesiredAccess &= !MEMORY_RIGHTS;
+                    let mut path = [0u16; 16];
                     let mut units = 0usize;
-                    for unit in "lsass.exe".encode_utf16() {
+                    for &unit in *target {
                         if units < path.len() {
-                            path[units] = unit;
+                            path[units] = u16::from(unit);
                             units += 1;
                         }
                     }
-                    let caller_process_id =
-                        unsafe { flt::PsGetCurrentProcessId() } as usize as u32;
                     defer_process_access_event(caller_process_id, requested, &path[..units]);
                 }
             }
@@ -3492,7 +3663,7 @@ unsafe fn protect_handle(
     // It must be creatable by its worker, so the whole target is not protected;
     // only PROCESS_TERMINATE is removed from a non-product caller. That leaves
     // CreateProcess alone while Task Manager's terminate path is refused.
-    if named_image(field, b"mwemu.exe") {
+    if named_image(field, b"mwemu.exe") || is_worker_image(field) {
         let caller = unsafe { wdk_sys::ntddk::IoGetCurrentProcess() };
         let caller_name =
             unsafe { flt::PsGetProcessImageFileName(caller.cast::<c_void>()) };
@@ -3511,7 +3682,7 @@ unsafe fn protect_handle(
         return OB_PREOP_SUCCESS;
     }
 
-    if !named_image(field, b"wenle-av-service.exe") {
+    if !is_our_image(field) {
         return OB_PREOP_SUCCESS;
     }
 
@@ -3534,29 +3705,15 @@ unsafe fn protect_handle(
         // terminate/suspend rights: Task Manager's service-stop path ends in
         // SCM, so a protected service has to refuse that too.
         if named_image(caller_field, b"services.exe") {
-            if info.Parameters.is_null() {
-                return OB_PREOP_SUCCESS;
-            }
-            // SAFETY: the create arm is live and this callback is its only
-            // writer; the SCM receives only the harmless remainder.
-            unsafe {
-                let create = &mut (*info.Parameters).CreateHandleInformation;
-                create.DesiredAccess = match target {
-                    Target::Process => strip_process(create.DesiredAccess),
-                    Target::Thread => strip_thread(create.DesiredAccess),
-                };
-            }
             return OB_PREOP_SUCCESS;
         }
     }
 
-    // Everything else gets a zero-access handle. Removal-only callbacks cannot
-    // reject an open, but the object manager grants exactly the (empty) mask
-    // this returns, so OpenProcess succeeds with no rights and TerminateProcess,
-    // NtTerminateProcess, NtSuspendProcess and WMI's termination all fail with
-    // access denied. This is deliberately stronger than stripping individual
-    // rights: Task Manager's several paths (direct handle, WMI, suspend) all
-    // need at least one of them.
+    // Everything else gets the dangerous rights stripped, not a zero-access
+    // handle. A zero mask also removes PROCESS_SUSPEND_RESUME, which UAC's
+    // consent process needs to finish creating a suspended product process:
+    // the process then stays at one thread forever. `strip_process` keeps
+    // suspend/resume and removes terminate, VM write and thread creation.
     if info.Parameters.is_null() {
         // Not a case the header allows for a handle create, and checked rather
         // than assumed because the alternative to a check here is a null
@@ -3568,7 +3725,10 @@ unsafe fn protect_handle(
     // manager reads it after the callback returns and not during.
     unsafe {
         let create = &mut (*info.Parameters).CreateHandleInformation;
-        create.DesiredAccess = 0;
+        create.DesiredAccess = match target {
+            Target::Process => strip_process(create.DesiredAccess),
+            Target::Thread => strip_thread(create.DesiredAccess),
+        };
     }
 
     OB_PREOP_SUCCESS
@@ -4598,6 +4758,62 @@ fn defer_process_access_event(process_id: u32, detail: u32, path: &[u16]) {
     }
 }
 
+/// Queue the cross-process memory telemetry event.
+///
+/// Same block and queue as the denied-read event: the caller is `process_id`,
+/// the target is `parent_process_id`, and `detail` is the
+/// `EventAction::MEMORY_*` bitmask. The target image name is copied in the
+/// callback because the process object's image field is only valid while the
+/// object callback is running.
+fn defer_process_memory_event(
+    caller_process_id: u32,
+    target_process_id: u32,
+    detail: u32,
+    path: &[u16],
+) {
+    if !flt::may_defer_for_the_service() {
+        return;
+    }
+    if PENDING_PROCESS_EVENTS.load(Ordering::Relaxed) >= MAX_PENDING_PROCESS_EVENTS {
+        return;
+    }
+    let filter = FILTER.load(Ordering::Acquire);
+    if filter.is_null() {
+        return;
+    }
+    let block = unsafe {
+        flt::ExAllocatePool2(
+            flt::POOL_FLAG_NON_PAGED,
+            core::mem::size_of::<PendingProcessEvent>(),
+            flt::PROCESS_EVENT_TAG,
+        )
+    }
+    .cast::<PendingProcessEvent>();
+    if block.is_null() {
+        return;
+    }
+    let pending = unsafe { &mut *block };
+    pending.event.sequence = NEXT_EVENT_SEQUENCE.fetch_add(1, Ordering::Relaxed);
+    pending.event.now_100ns = interrupt_time_100ns();
+    pending.event.process_id = caller_process_id;
+    pending.parent_process_id = target_process_id;
+    pending.event.detail = detail;
+    pending.event.subject = SubjectKind::Process;
+    pending.event.action = EventAction::ProcessMemoryAccess;
+    let units = path.len().min(MAX_PATH_UNITS);
+    pending.units = units as u32;
+    pending.path[..units].copy_from_slice(&path[..units]);
+    unsafe {
+        queue_pending(
+            block.cast::<c_void>(),
+            flt::PROCESS_EVENT_TAG,
+            process_event_worker,
+            &PENDING_PROCESS_EVENTS,
+            filter,
+        );
+    }
+}
+
 fn defer_file_event(action: EventAction, process_id: u32, detail: u32, path: &[u16]) {
     if !flt::may_defer_for_the_service() {
         return;
@@ -4923,6 +5139,7 @@ extern "system" fn process_event_worker(
             pending.event.action,
             pending.event.process_id,
             pending.parent_process_id,
+            pending.event.detail,
             &pending.path[..units],
         );
     }
@@ -5080,6 +5297,7 @@ fn send_process_event(
     action: EventAction,
     process_id: u32,
     parent_process_id: u32,
+    detail: u32,
     path: &[u16],
 ) {
     // SAFETY: this is a worker thread at `PASSIVE_LEVEL`; `send_event`'s own
@@ -5096,7 +5314,7 @@ fn send_process_event(
             action,
             process_id,
             parent_process_id,
-            0,
+            detail,
             path,
             &[],
             0,
