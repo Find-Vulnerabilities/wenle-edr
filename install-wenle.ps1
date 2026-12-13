@@ -283,6 +283,27 @@ function Show-Status {
     if ($verify) { Write-Log ("integrity: " + $verify) }
 }
 
+function Invoke-WenleNative {
+    # Native stderr is diagnostics, not failure. PowerShell 5.1 turns a native
+    # program's stderr into an ErrorRecord, and the installer's Stop preference
+    # then aborts on a perfectly successful `service install`. Capture it, log
+    # it, and decide on $LASTEXITCODE like every other caller.
+    param(
+        [Parameter(Mandatory = $true)][string]$Wenle,
+        [Parameter(Mandatory = $true)][string[]]$Arguments
+    )
+    $previous = $ErrorActionPreference
+    $ErrorActionPreference = 'Continue'
+    try {
+        & $Wenle @Arguments 2>&1 | ForEach-Object {
+            if ($_ -and "$_".Trim().Length -gt 0) { Write-Log ("  " + "$_".Trim()) }
+        }
+        return $LASTEXITCODE
+    } finally {
+        $ErrorActionPreference = $previous
+    }
+}
+
 function Protect-ConfigurationAcl {
     $config = Join-Path $DataDir 'config.toml'
     if (-not (Test-Path $config)) { return }
@@ -363,8 +384,10 @@ function Invoke-Install {
         $service = Get-Service -Name WenleAvService -ErrorAction SilentlyContinue
         if (-not $service) {
             Write-Log 'installing the service'
-            & (Join-Path $InstallDir 'wenle.exe') service install
-            & (Join-Path $InstallDir 'wenle.exe') service start
+            $code = Invoke-WenleNative (Join-Path $InstallDir 'wenle.exe') @('service', 'install')
+            if ($code -ne 0) { throw "service install failed with exit code $code" }
+            $code = Invoke-WenleNative (Join-Path $InstallDir 'wenle.exe') @('service', 'start')
+            if ($code -ne 0) { throw "service start failed with exit code $code" }
             if (-not (Wait-Service -Name 'WenleAvService' -Wanted 'Running' -Seconds 30)) {
                 throw 'WenleAvService did not reach Running'
             }
@@ -450,7 +473,8 @@ function Invoke-Install {
         $driver = Get-Service -Name WenleAvFilter -ErrorAction SilentlyContinue
         if (-not $driver) {
             Write-Log 'installing the kernel driver'
-            & (Join-Path $InstallDir 'wenle.exe') integrate driver install
+            $code = Invoke-WenleNative (Join-Path $InstallDir 'wenle.exe') @('integrate', 'driver', 'install')
+            if ($code -ne 0) { throw "driver install failed with exit code $code" }
         }
     }
 
