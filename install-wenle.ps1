@@ -321,14 +321,25 @@ function Protect-ConfigurationAcl {
 }
 
 function Protect-ServiceDacl {
-    # Stop an administrator from deleting the service object outright. The
-    # SERVICE_STOP (`WP`) stays: the Hello-authorized CLI needs to send the
-    # stop, and the service's own handler refuses it without the signed one-shot
+    # The service keeps SERVICE_STOP (`WP`): the Hello-authorized CLI must send
+    # it, and the service's own handler refuses without the signed one-shot
     # authorization. DELETE and WRITE_DAC remain absent.
-    # SYSTEM keeps full control: it is the only account the authorized uninstall
-    # task runs under.
-    $sddl = 'D:(A;;GA;;;SY)(A;;CCLCSWRPWPDTLOCRRC;;;BA)S:(AU;FA;CCDCLCSWRPWPDTLOCRSDRCWDWO;;;WD)'
-    foreach ($name in 'WenleAvService', 'WenleAvFilter') {
+    #
+    # The filter does NOT keep `WP`: SCM's stop reaches the filter unload path
+    # without passing the service's authorization handler, and `sc stop` then
+    # detaches the minifilter. Only SYSTEM (the authorized uninstall task) may
+    # stop it; `fltmc unload` stays guarded by the driver's unload IOCTL.
+    #
+    # SYSTEM keeps full control on both: it is the account the authorized
+    # uninstall task runs under.
+    $serviceSddl = 'D:(A;;GA;;;SY)(A;;CCLCSWRPWPDTLOCRRC;;;BA)S:(AU;FA;CCDCLCSWRPWPDTLOCRSDRCWDWO;;;WD)'
+    $filterSddl = 'D:(A;;GA;;;SY)(A;;CCLCSWRPDTLOCRRC;;;BA)S:(AU;FA;CCDCLCSWRPWPDTLOCRSDRCWDWO;;;WD)'
+    foreach ($item in @(
+        @('WenleAvService', $serviceSddl),
+        @('WenleAvFilter', $filterSddl)
+    )) {
+        $name = $item[0]
+        $sddl = $item[1]
         & sc.exe sdset $name $sddl | Out-Null
         if ($LASTEXITCODE -ne 0) {
             Write-Log "service DACL could not be tightened: $name" 'WARN'
@@ -505,6 +516,7 @@ function Invoke-Install {
             New-ItemProperty -Path $key -Name ImagePath -Value '\SystemRoot\System32\drivers\WenleAvFilter.sys' -PropertyType String -Force | Out-Null
             New-Item -Path (Join-Path $key 'Instances\WenleAvFilter Instance') -Force | Out-Null
             New-ItemProperty -Path (Join-Path $key 'Instances\WenleAvFilter Instance') -Name Altitude -Value '321000' -PropertyType String -Force | Out-Null
+            New-ItemProperty -Path (Join-Path $key 'Instances\WenleAvFilter Instance') -Name Flags -Value 0 -PropertyType DWord -Force | Out-Null
             New-ItemProperty -Path (Join-Path $key 'Instances') -Name DefaultInstance -Value 'WenleAvFilter Instance' -PropertyType String -Force | Out-Null
         }
     }
