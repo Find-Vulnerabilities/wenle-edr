@@ -401,18 +401,21 @@ function Invoke-Install {
             }
         }
 
-        # Keep STOP, CHANGE_CONFIG, DELETE, WRITE_DAC and WRITE_OWNER away from
-        # interactive/administrator tokens. SYSTEM keeps full access for
-        # service maintenance. The numeric masks are used rather than short
-        # SDDL letters: the letters are easy to get wrong, and a wrong one can
-        # either leave Stop allowed or lock OpenService out.
+        # Keep CHANGE_CONFIG, DELETE, WRITE_DAC and WRITE_OWNER away from
+        # interactive/administrator tokens. SERVICE_STOP (0x20) stays on the
+        # administrators' mask because the Hello-authorized uninstall CLI has to
+        # send the stop; the service's own handler refuses the stop unless the
+        # signed one-shot authorization is present. SYSTEM keeps full access.
+        # The numeric masks are used rather than short SDDL letters: the letters
+        # are easy to get wrong, and a wrong one can either leave Stop allowed
+        # or lock OpenService out.
         #
-        # BA/IU keep QUERY_CONFIG, QUERY_STATUS, ENUMERATE_DEPENDENTS, START,
-        # INTERROGATE and READ_CONTROL. They lose STOP, CHANGE_CONFIG, DELETE,
-        # WRITE_DAC and WRITE_OWNER. This is still not a security boundary
-        # against an owner/SYSTEM/offline attacker: the service object owner is
-        # unchanged and Windows permits ownership takeover with restore rights.
-        $serviceSddl = 'D:(A;;0x000F01FF;;;SY)(A;;0x0002009D;;;BA)(A;;0x00020084;;;IU)'
+        # BA keeps QUERY_CONFIG, QUERY_STATUS, ENUMERATE_DEPENDENTS, START,
+        # STOP, INTERROGATE and READ_CONTROL. This is still not a security
+        # boundary against an owner/SYSTEM/offline attacker: the service object
+        # owner is unchanged and Windows permits ownership takeover with
+        # restore rights.
+        $serviceSddl = 'D:(A;;0x000F01FF;;;SY)(A;;0x000200BD;;;BA)(A;;0x00020084;;;IU)'
         & sc.exe sdset WenleAvService $serviceSddl | Out-Null
         if ($LASTEXITCODE -ne 0) {
             Write-Log 'could not apply the hardened service DACL' 'WARN'
@@ -477,8 +480,32 @@ function Invoke-Install {
         }
         if (-not $driver) {
             Write-Log 'installing the kernel driver'
-            $code = Invoke-WenleNative (Join-Path $InstallDir 'wenle.exe') @('integrate', 'driver', 'install')
-            if ($code -ne 0) { throw "driver install failed with exit code $code" }
+            # Create the service explicitly rather than relying on the
+            # registry-only integration helper. The observed failure was a key
+            # with Instances but no ImagePath/Start, which the loader cannot
+            # register; `sc create` writes the SCM values as one object.
+            $source = Join-Path $InstallDir 'WenleAvFilter.sys'
+            if (-not (Test-Path $source)) { throw "driver payload missing: $source" }
+            $image = Join-Path $env:SystemRoot 'System32\drivers\WenleAvFilter.sys'
+            Copy-Item -LiteralPath $source -Destination $image -Force
+            & sc.exe create WenleAvFilter type= filesys start= boot error= normal `
+                binPath= '\SystemRoot\System32\drivers\WenleAvFilter.sys' `
+                DisplayName= 'Wenle AV Filter' group= 'FSFilter Anti-Virus' depend= FltMgr | Out-Null
+            if ($LASTEXITCODE -ne 0 -and $LASTEXITCODE -ne 1073) {
+                throw "WenleAvFilter could not be created (sc exit $LASTEXITCODE)"
+            }
+            & sc.exe config WenleAvFilter start= boot binPath= '\SystemRoot\System32\drivers\WenleAvFilter.sys' | Out-Null
+            $key = 'HKLM:\SYSTEM\CurrentControlSet\Services\WenleAvFilter'
+            New-Item -Path (Join-Path $key 'Instances') -Force | Out-Null
+            New-ItemProperty -Path $key -Name Type -Value 2 -PropertyType DWord -Force | Out-Null
+            New-ItemProperty -Path $key -Name Start -Value 0 -PropertyType DWord -Force | Out-Null
+            New-ItemProperty -Path $key -Name ErrorControl -Value 1 -PropertyType DWord -Force | Out-Null
+            New-ItemProperty -Path $key -Name Group -Value 'FSFilter Anti-Virus' -PropertyType String -Force | Out-Null
+            New-ItemProperty -Path $key -Name DisplayName -Value 'Wenle AV Filter' -PropertyType String -Force | Out-Null
+            New-ItemProperty -Path $key -Name ImagePath -Value '\SystemRoot\System32\drivers\WenleAvFilter.sys' -PropertyType String -Force | Out-Null
+            New-Item -Path (Join-Path $key 'Instances\WenleAvFilter Instance') -Force | Out-Null
+            New-ItemProperty -Path (Join-Path $key 'Instances\WenleAvFilter Instance') -Name Altitude -Value '321000' -PropertyType String -Force | Out-Null
+            New-ItemProperty -Path (Join-Path $key 'Instances') -Name DefaultInstance -Value 'WenleAvFilter Instance' -PropertyType String -Force | Out-Null
         }
     }
 
