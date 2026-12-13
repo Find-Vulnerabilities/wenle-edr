@@ -289,9 +289,11 @@ wenle uninstall
    through the control IOCTL and removes the service, driver registration,
    shell/startup/notification integrations and `C:\WenleAV`.
 
-SYSTEM retains full control of the service object for this path; administrators
-still have no STOP, DELETE or WRITE_DAC. The system DACL is the authorization
-boundary, not a hidden password.
+SYSTEM retains full control of the service object for this path. Administrators
+may send `SERVICE_STOP` (the Hello-authorized CLI needs it), but the service's
+own handler refuses that control unless the signed one-shot authorization is
+present; DELETE and WRITE_DAC remain absent for administrators. The system DACL
+is the authorization boundary, not a hidden password.
 
 `C:\ProgramData\WenleAV` is kept because it holds quarantine, logs and rules.
 Pass `--purge-data` only after deciding what to do with quarantined files:

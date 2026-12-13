@@ -167,6 +167,7 @@ fn system_stage(context: &Context, purge_data: bool) -> Result<Exit> {
         vec!["integrate", "startup", "remove"],
         vec!["integrate", "shell", "remove"],
         vec!["integrate", "notifications", "remove"],
+        vec!["integrate", "amsi", "remove"],
     ];
     for command in commands.drain(..) {
         let output = Command::new(&me).args(&command).output();
@@ -193,20 +194,18 @@ fn system_stage(context: &Context, purge_data: bool) -> Result<Exit> {
         }
     }
 
-    // The driver file and the install directory may still be held until the
-    // next reboot. Schedule the directory removal after this helper exits; a
-    // reboot remains the final step when the filter is loaded.
+    // The helper is running from the installation directory, and the
+    // notification process may still hold a file. Schedule the cleanup task and
+    // start it now; its retry loop waits for this process to exit. It is also
+    // registered onstart, so a reboot finishes the job if the retries run out.
     let install_dir = context.paths.install_dir.clone();
-    let cleanup = format!(
-        "ping -n 3 127.0.0.1 >nul & rmdir /s /q \"{}\"",
-        install_dir.display()
-    );
-    let _ = Command::new("cmd.exe")
-        .args(["/c", &cleanup])
-        .spawn();
+    schedule_startup_cleanup(&install_dir);
+    let _ = Command::new("schtasks.exe")
+        .args(["/run", "/tn", "WenleUninstallCleanup"])
+        .output();
 
-    println!("  installation scheduled for removal: {}", install_dir.display());
-    println!("  reboot to release the loaded filter image, then verify the driver is gone");
+    println!("  installation cleanup scheduled: {}", install_dir.display());
+    println!("  reboot if any files remain; the driver image is already unloaded");
     Ok(Exit::Clean)
 }
 
@@ -248,11 +247,18 @@ fn schedule_startup_cleanup(install_dir: &Path) {
     let script = std::env::temp_dir().join("wenle-uninstall-cleanup.cmd");
     let body = format!(
         "@echo off\r\n\
-         ping -n 5 127.0.0.1 >nul\r\n\
          taskkill /f /im wenle-av-service.exe >nul 2>&1\r\n\
-         rmdir /s /q \"{}\"\r\n\
-         del /f /q \"C:\\Windows\\System32\\drivers\\WenleAvFilter.sys\"\r\n\
+         taskkill /f /im wenle-notify.exe >nul 2>&1\r\n\
+         taskkill /f /im wenle-gui.exe >nul 2>&1\r\n\
+         del /f /q \"C:\\Windows\\System32\\drivers\\WenleAvFilter.sys\" >nul 2>&1\r\n\
+         for /l %%i in (1,1,60) do (\r\n\
+           rmdir /s /q \"{}\" >nul 2>&1\r\n\
+           if not exist \"{}\" goto done\r\n\
+           timeout /t 2 /nobreak >nul\r\n\
+         )\r\n\
+         :done\r\n\
          schtasks /delete /tn WenleUninstallCleanup /f >nul 2>&1\r\n",
+        install_dir.display(),
         install_dir.display()
     );
     if std::fs::write(&script, body).is_err() {
