@@ -271,9 +271,107 @@ fn ensure_elevated() -> bool {
 fn ensure_elevated() -> bool {
     true
 }
+
+/// Whether this process has an elevated token.
+#[cfg(windows)]
+fn is_elevated() -> bool {
+    use windows::Win32::Foundation::HANDLE;
+    use windows::Win32::Security::{GetTokenInformation, TokenElevation, TOKEN_ELEVATION, TOKEN_QUERY};
+    use windows::Win32::System::Threading::{GetCurrentProcess, OpenProcessToken};
+
+    let mut token = HANDLE::default();
+    // SAFETY: the current process pseudo-handle is always open for query.
+    if unsafe { OpenProcessToken(GetCurrentProcess(), TOKEN_QUERY, &mut token) }.is_err() {
+        return false;
+    }
+    let mut information = TOKEN_ELEVATION::default();
+    let mut returned = 0u32;
+    // SAFETY: `information` is the documented struct for this class and its
+    // size is what is passed; `returned` is a local.
+    let queried = unsafe {
+        GetTokenInformation(
+            token,
+            TokenElevation,
+            Some(&mut information as *mut _ as *mut core::ffi::c_void),
+            std::mem::size_of::<TOKEN_ELEVATION>() as u32,
+            &mut returned,
+        )
+    };
+    // SAFETY: a live handle this function owns, not used again.
+    unsafe { let _ = windows::Win32::Foundation::CloseHandle(token); }
+    queried.is_ok() && information.TokenIsElevated != 0
+}
+
+/// Re-launch through Explorer, which runs as the signed-in user, when this
+/// process was started with "Run as administrator".
+///
+/// The GUI is a user-session window: it talks to the SYSTEM service over a
+/// control pipe whose ACE grants INTERACTIVE, and its own files live under the
+/// user's profile. An elevated token is not needed and changes which
+/// user-scoped objects the window can reach; the observable symptom was a
+/// Windows "cannot access the file" dialog only for an elevated launch.
+#[cfg(windows)]
+fn relaunch_unelevated() -> bool {
+    use windows::core::PCWSTR;
+    use windows::Win32::UI::Shell::ShellExecuteW;
+    use windows::Win32::UI::WindowsAndMessaging::SW_SHOWNORMAL;
+
+    let Ok(exe) = std::env::current_exe() else {
+        return false;
+    };
+    let Some(parent) = exe.parent() else {
+        return false;
+    };
+    let verb: Vec<u16> = "open\0".encode_utf16().collect();
+    let explorer: Vec<u16> = "explorer.exe\0".encode_utf16().collect();
+    let mut parameters: Vec<u16> = String::from("\"").encode_utf16().collect();
+    parameters.extend(exe.to_string_lossy().encode_utf16());
+    parameters.push('"' as u16);
+    parameters.push(0);
+    let directory: Vec<u16> = parent
+        .to_string_lossy()
+        .encode_utf16()
+        .chain(Some(0))
+        .collect();
+    // SAFETY: every string is NUL-terminated and outlives the call; the
+    // remaining arguments are the documented defaults.
+    let result = unsafe {
+        ShellExecuteW(
+            None,
+            PCWSTR(verb.as_ptr()),
+            PCWSTR(explorer.as_ptr()),
+            PCWSTR(parameters.as_ptr()),
+            PCWSTR(directory.as_ptr()),
+            SW_SHOWNORMAL,
+        )
+    };
+    result.0 as isize > 32
+}
+
+#[cfg(not(windows))]
+fn is_elevated() -> bool {
+    false
+}
+
 fn main() -> std::process::ExitCode {
     trace("main");
     init_logging();
+    // The window is a user-session window. A launch from an elevated prompt or
+    // "Run as administrator" has a different token and user-scoped view; send
+    // it back through Explorer so the user gets the supported window instead
+    // of a Windows file-access error before any frame is drawn.
+    #[cfg(windows)]
+    if is_elevated() {
+        if relaunch_unelevated() {
+            log::info!("an elevated launch was handed back to the user session");
+            return std::process::ExitCode::SUCCESS;
+        }
+        report_fatal(
+            "Wenle AV must run as the signed-in user, not as administrator; \
+             close this and open the shortcut normally",
+        );
+        return std::process::ExitCode::FAILURE;
+    }
     // The GUI talks to the privileged service over its control pipe. It
     // deliberately runs as the interactive user instead of forcing a second
     // UAC prompt, which the service prompt policy may refuse.
