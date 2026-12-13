@@ -66,6 +66,11 @@ $cleanup = 'cmd.exe /c ping -n 5 127.0.0.1 >nul & ' +
 Write-Host 'startup cleanup registered'
 Write-Host 'reboot is required to unload the running filter and delete its image'
 
+if (Test-Path 'HKLM:\SYSTEM\CurrentControlSet\Services\WenleAvService') {
+    Write-Warning 'WenleAvService key still exists. That build may have an explicit deny ACE; live removal can fail even for SYSTEM.'
+    Write-Warning 'If it survives the reboot, remove it offline: boot WinRE, reg load HKLM\OFFLINE C:\Windows\System32\config\SYSTEM, delete OFFLINE\ControlSet001\Services\WenleAvService, reg unload HKLM\OFFLINE.'
+}
+
 if ($Reboot) {
     Restart-Computer -Force
 } else {

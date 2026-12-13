@@ -315,6 +315,19 @@ a one-shot SYSTEM startup cleanup, and reboots. It is an emergency path for
 already-broken installs, not the normal uninstall; current packages use
 `wenle uninstall` and Windows Hello.
 
+Some early builds also put an explicit deny ACE on the service key that blocks
+SYSTEM. If the key survives the reboot, remove it offline:
+
+```text
+WinRE → Command Prompt
+reg load HKLM\OFFLINE C:\Windows\System32\config\SYSTEM
+reg delete HKLM\OFFLINE\ControlSet001\Services\WenleAvService /f
+reg unload HKLM\OFFLINE
+```
+
+At that point the installation directory, driver image, filter and AMSI
+provider are already gone; the service key is the only inert entry left.
+
 The registry hardening is applied by `install-wenle.ps1` and can be checked with
 `tools\harden-service-acl.ps1 -TestOnly`. It is not an absolute boundary against
 an offline administrator: the key owner is still Administrators, so ownership
