@@ -470,7 +470,11 @@ function Invoke-Install {
             Write-Log ("could not install the watchdog task: " + $_.Exception.Message) 'WARN'
         }
 
-        $driver = Get-Service -Name WenleAvFilter -ErrorAction SilentlyContinue
+        try {
+            $driver = Get-Service -Name WenleAvFilter -ErrorAction Stop
+        } catch {
+            $driver = $null
+        }
         if (-not $driver) {
             Write-Log 'installing the kernel driver'
             $code = Invoke-WenleNative (Join-Path $InstallDir 'wenle.exe') @('integrate', 'driver', 'install')
