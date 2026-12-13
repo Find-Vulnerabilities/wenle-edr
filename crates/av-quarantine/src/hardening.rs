@@ -90,6 +90,17 @@ use std::path::Path;
 const SYSTEM: &str = "S-1-5-18";
 /// The built-in administrators group.
 const ADMINISTRATORS: &str = "S-1-5-32-544";
+/// Any account signed in at the machine's console.
+///
+/// The service opens the vault as SYSTEM on every start, so restricting to
+/// SYSTEM and Administrators alone removed the console user that the window
+/// runs as. The window then could not list its own quarantine in a normal
+/// (non-elevated) session; it only worked after an elevated window re-opened
+/// the vault and re-added its SID. The vault is encrypted and its DPAPI key is
+/// machine-scoped (see `key.rs`), so this is a containment boundary rather
+/// than the confidentiality boundary — and a quarantine the user cannot see is
+/// not a feature.
+const INTERACTIVE: &str = "S-1-5-4";
 
 /// How many of the root's entries are probed before deciding whether the tree
 /// needs visiting.
@@ -142,8 +153,8 @@ impl Hardening {
                 "the vault is readable only by SYSTEM and administrators".to_string()
             }
             Self::OwnerIncluded { account } => format!(
-                "the vault is readable by SYSTEM, administrators, and {account} (the account that \
-                 created it) — not by other users"
+                "the vault is readable by SYSTEM, administrators, and the interactive user \
+                 ({account}) — not by other users"
             ),
             Self::Unsupported => {
                 "this platform has no file permissions to set, so the vault is protected by \
@@ -209,7 +220,7 @@ mod platform {
     };
     use windows::Win32::System::Threading::{GetCurrentProcess, OpenProcessToken};
 
-    use super::{Hardening, ADMINISTRATORS, PROBES, SYSTEM};
+    use super::{Hardening, ADMINISTRATORS, INTERACTIVE, PROBES, SYSTEM};
 
     /// A file or directory flagged as a reparse point.
     ///
@@ -235,7 +246,9 @@ mod platform {
             // SYSTEM and an administrator are already in the list, and an ACE
             // repeated for the same SID is noise in every tool that displays it.
             Some(sid) if sid != SYSTEM && sid != ADMINISTRATORS => Some(sid.clone()),
-            _ => None,
+            // The service runs as SYSTEM; the interactive user still has to be
+            // named so the normal-session window can open the vault.
+            _ => Some(INTERACTIVE.to_string()),
         };
         let sddl = sddl_for(&allowed);
 
@@ -291,9 +304,13 @@ mod platform {
     /// Visible to the tests so that they can state the expected set without
     /// restating the rule, which would let the rule change and the test not.
     pub(super) fn allowed_accounts(account: Option<&str>) -> Vec<String> {
-        let mut allowed = vec![SYSTEM.to_string(), ADMINISTRATORS.to_string()];
+        let mut allowed = vec![
+            SYSTEM.to_string(),
+            ADMINISTRATORS.to_string(),
+            INTERACTIVE.to_string(),
+        ];
         if let Some(sid) = account {
-            if sid != SYSTEM && sid != ADMINISTRATORS {
+            if sid != SYSTEM && sid != ADMINISTRATORS && sid != INTERACTIVE {
                 allowed.push(sid.to_string());
             }
         }
