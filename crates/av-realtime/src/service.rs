@@ -353,6 +353,7 @@ impl RealtimeService {
         engine: Arc<ScanEngine>,
         policy: QuarantinePolicy,
         deep_scan: bool,
+        user_exclusions: &[PathBuf],
     ) -> Result<Self> {
         let plan = WatchPlan::from_config(config, paths);
         log::info!(
@@ -360,7 +361,15 @@ impl RealtimeService {
             plan.roots.len(),
             plan.scan_on_write
         );
-        let exclusions = ExclusionSet::for_paths(paths);
+        // `general.exclusions` is the user's allow set. The filter port already
+        // consults it before asking for a decision; the filesystem watcher and
+        // its initial walk did not, so a large excluded tree (a cargo checkout,
+        // a build tree) kept the single scan worker busy and a small file in a
+        // watched user directory waited behind it. One set, applied here too.
+        let mut exclusions = ExclusionSet::for_paths(paths);
+        for root in user_exclusions {
+            exclusions = exclusions.with(root.clone());
+        }
         let window = effective_window(config.debounce_ms);
         let options = scan_options();
         let acts = acts_on_detections(config);
@@ -1491,7 +1500,7 @@ rule realtime_marker {
             };
 
             let service =
-                RealtimeService::start(&config, &paths, engine, QuarantinePolicy::default(), false)
+                RealtimeService::start(&config, &paths, engine, QuarantinePolicy::default(), false, &[])
                     .expect("the service starts");
             assert!(
                 service.is_watching(),
@@ -1598,6 +1607,7 @@ rule realtime_marker {
                 Arc::new(ScanEngine::new(database)),
                 QuarantinePolicy::default(),
                 false,
+                &[],
             )
             .expect("the service starts");
 

@@ -1479,6 +1479,7 @@ impl Host {
             Arc::clone(&self.engine.engine),
             policy,
             self.loaded.config.scanning.monitor_deep_scan,
+            &self.loaded.config.general.exclusions,
         ) {
             Ok(service) => {
                 let state = realtime_state_of(config, service.plan());
