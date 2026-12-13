@@ -801,29 +801,30 @@ struct TreeOutcome {
 /// watcher for its whole life. The full scan still owns the existing tree; this
 /// pass is deliberately bounded to recently modified files, so a boot does not
 /// turn into a scan of every old file in `Downloads`.
-fn catch_up(
+fn catch_up_candidates(
     plan: &WatchPlan,
-    scanner: &mut Scanner<'_>,
-    stats: &mut ServiceStats,
-    out: &Sender<RealtimeEvent>,
+    exclusions: &crate::filter::ExclusionSet,
     stop: &AtomicBool,
-) {
+) -> Vec<PathBuf> {
     const WINDOW: Duration = Duration::from_secs(5 * 60);
     const LIMIT: usize = 512;
     let Some(cutoff) = SystemTime::now().checked_sub(WINDOW) else {
-        return;
+        return Vec::new();
     };
-    let mut examined = 0usize;
+    let mut candidates = Vec::new();
     for root in &plan.roots {
         for entry in walkdir::WalkDir::new(root)
             .follow_links(false)
             .max_depth(8)
         {
             if stop.load(Ordering::Relaxed) {
-                return;
+                return candidates;
             }
             let Ok(entry) = entry else { continue };
             if !entry.file_type().is_file() {
+                continue;
+            }
+            if exclusions.excludes(entry.path()) {
                 continue;
             }
             let Ok(metadata) = entry.metadata() else {
@@ -835,23 +836,22 @@ fn catch_up(
             if modified < cutoff {
                 continue;
             }
-            examined += 1;
-            if examined > LIMIT {
+            candidates.push(entry.path().to_path_buf());
+            if candidates.len() >= LIMIT {
                 log::debug!(
                     "the startup catch-up stopped at {LIMIT} recently modified files"
                 );
-                return;
-            }
-            if let Some(finding) =
-                scanner.file(entry.path(), Some(FileAction::Added), stats)
-            {
-                let _ = out.send(RealtimeEvent::Detected(finding));
+                return candidates;
             }
         }
     }
-    if examined > 0 {
-        log::info!("realtime catch-up examined {examined} recently modified file(s)");
+    if !candidates.is_empty() {
+        log::info!(
+            "realtime catch-up queued {} recently modified file(s); fresh events are scanned first",
+            candidates.len()
+        );
     }
+    candidates
 }
 
 /// The scanning loop.
@@ -868,7 +868,11 @@ fn run(
 ) -> ServiceStats {
     let mut debouncer = Debouncer::new(window);
     let mut stats = ServiceStats::default();
-    catch_up(plan, &mut scanner, &mut stats, out, stop);
+    // Collect the window, but do not scan it before the event loop has had a
+    // chance to run. The previous order let a Temp-directory storm of recently
+    // modified files delay a newly created file past every real-time deadline.
+    // The queue is drained only on an idle wake-up; a new event always wins.
+    let mut catch_up = catch_up_candidates(plan, scanner.exclusions, stop);
     let mut disconnected = false;
 
     loop {
@@ -890,6 +894,7 @@ fn run(
             None => Duration::from_millis(u64::from(POLL_MS)),
         };
 
+        let mut idle = false;
         select! {
             recv(events) -> message => match message {
                 Ok(event) => {
@@ -901,7 +906,7 @@ fn run(
                 Err(_) => disconnected = true,
             },
             // Nothing arrived; the deadlines below are what this wake-up is for.
-            default(wait) => {}
+            default(wait) => { idle = true; }
         }
 
         for path in debouncer.due(Instant::now()) {
@@ -926,6 +931,28 @@ fn run(
                 // download produces this once per partial read; the scan that
                 // finally sees a settled size is the one that counts.
                 debouncer.observe(&path, Instant::now());
+            }
+        }
+
+        // Only on an idle wake-up. If a fresh event arrived or a debounce
+        // deadline fired, catch-up waits: real-time work comes first.
+        if idle {
+            if let Some(path) = catch_up.pop() {
+                let retry = match std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+                    scan_due(&path, &mut scanner, &mut stats, out, stop)
+                })) {
+                    Ok(retry) => retry,
+                    Err(_) => {
+                        log::error!(
+                            "a catch-up scan panicked at {}; the watcher continues",
+                            path.display()
+                        );
+                        false
+                    }
+                };
+                if retry {
+                    debouncer.observe(&path, Instant::now());
+                }
             }
         }
     }
