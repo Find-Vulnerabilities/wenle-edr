@@ -16,16 +16,27 @@ const PUBLIC_KEY: &str = "stop-pubkey.hex";
 const AUTHORIZATION: &str = "stop.authorization";
 const MAX_AGE_SECS: u64 = 120;
 const MESSAGE_PREFIX: &[u8] = b"wenle-stop:v1:";
+const UNINSTALL_PREFIX: &[u8] = b"wenle-uninstall:v1:";
+const UNINSTALL_AUTHORIZATION: &str = "uninstall.authorization";
 
 /// Consume a valid authorization file. Returns false for anything malformed,
 /// expired, replayed, or signed by the wrong key. The file is removed only on
 /// success, so a malformed attempt does not destroy a later legitimate one.
 pub fn consume(data_dir: &Path) -> bool {
+    consume_authorization(data_dir, AUTHORIZATION, MESSAGE_PREFIX)
+}
+
+/// Consume the Hello-signed one-shot uninstall authorization.
+pub fn consume_uninstall(data_dir: &Path) -> bool {
+    consume_authorization(data_dir, UNINSTALL_AUTHORIZATION, UNINSTALL_PREFIX)
+}
+
+fn consume_authorization(data_dir: &Path, authorization: &str, prefix: &[u8]) -> bool {
     let public = read_trimmed(&data_dir.join(PUBLIC_KEY));
     let Some(public) = public else {
         return false;
     };
-    let auth_path = data_dir.join(AUTHORIZATION);
+    let auth_path = data_dir.join(authorization);
     let Some(text) = read_trimmed(&auth_path) else {
         return false;
     };
@@ -62,8 +73,8 @@ pub fn consume(data_dir: &Path) -> bool {
         return false;
     }
 
-    let mut message = Vec::with_capacity(MESSAGE_PREFIX.len() + 8 + challenge.len());
-    message.extend_from_slice(MESSAGE_PREFIX);
+    let mut message = Vec::with_capacity(prefix.len() + 8 + challenge.len());
+    message.extend_from_slice(prefix);
     message.extend_from_slice(&challenge);
     message.extend_from_slice(&expires.to_le_bytes());
     if !av_auth::verify(&public, &message, &signature) {
@@ -78,6 +89,15 @@ pub fn consume(data_dir: &Path) -> bool {
 pub fn message(challenge: &[u8], expires: u64) -> Vec<u8> {
     let mut message = Vec::with_capacity(MESSAGE_PREFIX.len() + 8 + challenge.len());
     message.extend_from_slice(MESSAGE_PREFIX);
+    message.extend_from_slice(challenge);
+    message.extend_from_slice(&expires.to_le_bytes());
+    message
+}
+
+/// The exact message the uninstall helper signs.
+pub fn uninstall_message(challenge: &[u8], expires: u64) -> Vec<u8> {
+    let mut message = Vec::with_capacity(UNINSTALL_PREFIX.len() + 8 + challenge.len());
+    message.extend_from_slice(UNINSTALL_PREFIX);
     message.extend_from_slice(challenge);
     message.extend_from_slice(&expires.to_le_bytes());
     message

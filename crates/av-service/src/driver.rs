@@ -255,6 +255,53 @@ pub fn allow_memory_caller(_process_id: u32, _allow: bool) -> Result<(), String>
     Err("this build has no Windows driver".to_string())
 }
 
+/// Authorize exactly one filter unload. Called by the Hello-authorized uninstall
+/// immediately before it stops the filter; a bare `fltmc unload` has no token.
+#[cfg(windows)]
+pub fn allow_filter_unload() -> Result<(), String> {
+    use windows::Win32::Foundation::{CloseHandle, GENERIC_READ, GENERIC_WRITE};
+    use windows::Win32::Storage::FileSystem::{
+        CreateFileW, FILE_ATTRIBUTE_NORMAL, FILE_SHARE_READ, FILE_SHARE_WRITE, OPEN_EXISTING,
+    };
+    use windows::Win32::System::IO::DeviceIoControl;
+
+    let wide = crate::win32::to_wide_str(CONTROL_DEVICE);
+    let handle = unsafe {
+        CreateFileW(
+            windows::core::PCWSTR(wide.as_ptr()),
+            (GENERIC_READ | GENERIC_WRITE).0,
+            FILE_SHARE_READ | FILE_SHARE_WRITE,
+            None,
+            OPEN_EXISTING,
+            FILE_ATTRIBUTE_NORMAL,
+            None,
+        )
+    }
+    .map_err(|error| format!("{CONTROL_DEVICE} could not be opened: {error}"))?;
+    let mut returned = 0u32;
+    let result = unsafe {
+        DeviceIoControl(
+            handle,
+            av_driver_proto::ioctl::IOCTL_ALLOW_FILTER_UNLOAD,
+            None,
+            0,
+            None,
+            0,
+            Some(&mut returned),
+            None,
+        )
+    };
+    unsafe {
+        let _ = CloseHandle(handle);
+    }
+    result.map_err(|error| format!("the driver refused the unload authorization: {error}"))
+}
+
+#[cfg(not(windows))]
+pub fn allow_filter_unload() -> Result<(), String> {
+    Err("this build has no Windows driver".to_string())
+}
+
 /// Clear the protected-original slot after a background scan comes back clean.
 pub fn clear_original() -> Result<(), String> {
     protect_original(

@@ -61,7 +61,10 @@ an optional CPU-emulator deep scan. No cloud, no telemetry, no feed.
 - **Self-protection.** The service and filter DACLs remove administrator STOP,
   DELETE and WRITE_DAC; the driver protects its images and strips process
   termination from ordinary callers; configuration writes are restricted to
-  SYSTEM. This is not a boundary against an offline administrator.
+  SYSTEM. `fltmc unload` and the service-registry `Start`/`ImagePath` values are
+  refused unless the one-shot control authorization the Hello uninstall issues
+  is present; a bare unload or `reg add Start=4` is denied. This is not a
+  boundary against an offline administrator.
 - **GUI, tray and CLI.** Notifications, quarantine management, scan control and
   a command-line interface for service and driver maintenance.
 - **Rules are local.** A release may carry `rules.avdb`; if it does not, run
@@ -279,9 +282,12 @@ wenle uninstall
 1. asks Windows Hello/TPM and writes the one-shot STOP authorization,
 2. stops the service through that authorization (an ordinary SCM stop has none
    and is refused),
-3. copies its helper to `%TEMP%` and runs the removal as SYSTEM,
-4. removes the service, driver registration, shell/startup/notification
-   integrations and `C:\WenleAV`.
+3. signs a one-shot `uninstall.authorization` with the same Hello key; the
+   hidden SYSTEM stage refuses to start without a valid signature, so
+   `--apply-system` on its own is not a bypass,
+4. runs the installed `wenle.exe` as SYSTEM, which authorizes one filter unload
+   through the control IOCTL and removes the service, driver registration,
+   shell/startup/notification integrations and `C:\WenleAV`.
 
 SYSTEM retains full control of the service object for this path; administrators
 still have no STOP, DELETE or WRITE_DAC. The system DACL is the authorization

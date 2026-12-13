@@ -38,7 +38,12 @@ pub fn run(args: &UninstallArgs, _globals: &Globals, context: &Context) -> Resul
 
 fn interactive(args: &UninstallArgs, context: &Context) -> Result<Exit> {
     let path = crate::commands::auth::write_stop_authorization(context)?;
+    let uninstall_path = crate::commands::auth::write_uninstall_authorization(context)?;
     println!("  Windows Hello authorization written to {}", path.display());
+    println!(
+        "  one-shot uninstall authorization written to {}",
+        uninstall_path.display()
+    );
     println!("  asking the service to stop...");
     let outcome = install::stop_and_wait(STOP_TIMEOUT)
         .map_err(|error| anyhow!("the service could not be stopped: {error}"))?;
@@ -119,8 +124,18 @@ fn wait_for_task(timeout: Duration) {
 }
 
 fn system_stage(context: &Context, purge_data: bool) -> Result<Exit> {
-    // The filter is still loaded after the service stops. Stop its service
-    // first, before asking to delete the driver image it protects.
+    if !av_service::stop_auth::consume_uninstall(&context.paths.data_dir) {
+        return Err(anyhow!(
+            "no valid Windows Hello uninstall authorization; run `wenle uninstall` \
+             from an elevated prompt and complete the Hello prompt"
+        ));
+    }
+
+    // The filter is still loaded after the service stops. Authorize exactly one
+    // unload through the driver's control IOCTL, then stop its service.
+    if let Err(error) = av_service::driver::allow_filter_unload() {
+        println!("  unload authorization: {error}");
+    }
     let _ = Command::new("sc.exe")
         .args(["stop", "WenleAvFilter"])
         .output();
@@ -226,19 +241,31 @@ fn fallback_registry_remove() -> bool {
 /// until the reboot; this task runs before anyone signs in and removes the
 /// image and installation directory.
 fn schedule_startup_cleanup(install_dir: &Path) {
-    let command = format!(
-        "cmd.exe /c ping -n 5 127.0.0.1 >nul & rmdir /s /q \"{}\" & del /f /q \
-         \"C:\\Windows\\System32\\drivers\\WenleAvFilter.sys\" & \
-         schtasks /delete /tn WenleUninstallCleanup /f",
+    // A .cmd file rather than a command string in `/tr`: schtasks does not
+    // quote `&`, `>` and the embedded quotes the way this needs, and the first
+    // version of this task silently did nothing. The file is the unit the task
+    // points at, so quoting is not part of the problem.
+    let script = std::env::temp_dir().join("wenle-uninstall-cleanup.cmd");
+    let body = format!(
+        "@echo off\r\n\
+         ping -n 5 127.0.0.1 >nul\r\n\
+         taskkill /f /im wenle-av-service.exe >nul 2>&1\r\n\
+         rmdir /s /q \"{}\"\r\n\
+         del /f /q \"C:\\Windows\\System32\\drivers\\WenleAvFilter.sys\"\r\n\
+         schtasks /delete /tn WenleUninstallCleanup /f >nul 2>&1\r\n",
         install_dir.display()
     );
+    if std::fs::write(&script, body).is_err() {
+        return;
+    }
+    let action = format!("cmd.exe /c {}", script.display());
     let _ = Command::new("schtasks.exe")
         .args([
             "/create",
             "/tn",
             "WenleUninstallCleanup",
             "/tr",
-            &command,
+            &action,
             "/sc",
             "onstart",
             "/ru",

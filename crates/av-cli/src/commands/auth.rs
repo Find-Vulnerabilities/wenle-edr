@@ -13,6 +13,7 @@ use crate::exit::Exit;
 
 const PUBLIC_KEY: &str = "stop-pubkey.hex";
 const AUTHORIZATION: &str = "stop.authorization";
+const UNINSTALL_AUTHORIZATION: &str = "uninstall.authorization";
 const AUTHORIZATION_TTL_SECS: u64 = 120;
 
 pub fn run(command: &AuthCommand, _globals: &Globals, context: &Context) -> Result<Exit> {
@@ -57,6 +58,37 @@ pub(crate) fn write_stop_authorization(context: &Context) -> Result<std::path::P
     }
 
     let path = context.paths.data_dir.join(AUTHORIZATION);
+    std::fs::create_dir_all(&context.paths.data_dir)
+        .with_context(|| format!("creating {}", context.paths.data_dir.display()))?;
+    let body = format!(
+        "challenge={}\nexpires={}\nsignature={}\n",
+        hex(&challenge),
+        expires,
+        hex(&signature)
+    );
+    std::fs::write(&path, body).with_context(|| format!("writing {}", path.display()))?;
+    Ok(path)
+}
+
+pub(crate) fn write_uninstall_authorization(context: &Context) -> Result<std::path::PathBuf> {
+    let mut challenge = [0u8; 32];
+    SystemRandom::new()
+        .fill(&mut challenge)
+        .map_err(|_| anyhow::anyhow!("the system random generator failed"))?;
+    let expires = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map(|duration| duration.as_secs())
+        .unwrap_or(0)
+        .saturating_add(AUTHORIZATION_TTL_SECS);
+    let message = av_service::stop_auth::uninstall_message(&challenge, expires);
+    let signature = av_auth::sign(&message).map_err(|error| anyhow::anyhow!("{error}"))?;
+    if signature.len() != 64 {
+        return Err(anyhow::anyhow!(
+            "the TPM returned a {} byte signature",
+            signature.len()
+        ));
+    }
+    let path = context.paths.data_dir.join(UNINSTALL_AUTHORIZATION);
     std::fs::create_dir_all(&context.paths.data_dir)
         .with_context(|| format!("creating {}", context.paths.data_dir.display()))?;
     let body = format!(

@@ -226,6 +226,11 @@ pub const PROTECTED_ORIGINAL_MAX_UNITS: usize = 1024;
 pub const IOCTL_ALLOW_MEMORY_CALLER: u32 =
     ctl_code(FILE_DEVICE_UNKNOWN, 0x80A, METHOD_BUFFERED, FILE_WRITE_DATA);
 
+/// Authorize one filter unload. The Hello-authorized uninstall asks for this
+/// immediately before stopping the filter; `fltmc unload` alone cannot.
+pub const IOCTL_ALLOW_FILTER_UNLOAD: u32 =
+    ctl_code(FILE_DEVICE_UNKNOWN, 0x80B, METHOD_BUFFERED, FILE_WRITE_DATA);
+
 /// `IOCTL_ALLOW_MEMORY_CALLER` input. `allow == 0` removes the pid; any other
 /// value adds it. The driver only consults this for the protected system
 /// processes, and only for `PROCESS_VM_READ`.
@@ -246,7 +251,7 @@ pub const PROTECT_ORIGINAL_ALLOW_WRITES: u32 = 1;
 
 /// Every control code this driver answers, for a test to walk and a driver's
 /// `IRP_MJ_DEVICE_CONTROL` handler to sanity-check its own table against.
-pub const ALL_CONTROL_CODES: [u32; 11] = [
+pub const ALL_CONTROL_CODES: [u32; 12] = [
     IOCTL_QUERY_STATUS,
     IOCTL_SET_MODE,
     IOCTL_GET_STATS,
@@ -258,6 +263,7 @@ pub const ALL_CONTROL_CODES: [u32; 11] = [
     IOCTL_DISK_GUARD_STATS,
     IOCTL_PROTECT_ORIGINAL,
     IOCTL_ALLOW_MEMORY_CALLER,
+    IOCTL_ALLOW_FILTER_UNLOAD,
 ];
 
 /// The protocol version. Bumped whenever a structure in [`crate::wire`] changes
@@ -351,6 +357,7 @@ mod tests {
             (0x808, FILE_ANY_ACCESS),
             (0x809, FILE_WRITE_DATA),
             (0x80A, FILE_WRITE_DATA),
+            (0x80B, FILE_WRITE_DATA),
         ];
         assert_eq!(ALL_CONTROL_CODES.len(), expected.len());
         for (code, &(function, access)) in ALL_CONTROL_CODES.iter().zip(expected.iter()) {

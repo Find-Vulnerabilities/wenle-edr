@@ -452,6 +452,16 @@ static CLIENT_PORT: AtomicPtr<c_void> = AtomicPtr::new(core::ptr::null_mut());
 /// cannot be mistaken for the answer to a later one.
 static NEXT_REQUEST_ID: AtomicU64 = AtomicU64::new(1);
 
+/// One-shot permission to unload the filter. It is set only by the control
+/// IOCTL the service issues after Windows Hello authorization; `fltmc unload`
+/// and an SCM stop without it are refused.
+static UNLOAD_AUTHORIZED: AtomicBool = AtomicBool::new(false);
+
+/// Authorize exactly one filter unload. Called from the control device.
+pub(crate) fn allow_filter_unload() {
+    UNLOAD_AUTHORIZED.store(true, Ordering::Release);
+}
+
 /// The next event sequence number, on the same reasoning as the request id.
 static NEXT_EVENT_SEQUENCE: AtomicU64 = AtomicU64::new(1);
 
@@ -1279,6 +1289,70 @@ unsafe fn blocked_persistence_write(argument2: *mut c_void, path: &mut [u16]) ->
     scratch && executable
 }
 
+/// Whether the current image is one of this product's own. Used by the
+/// self-service registry gate, where the service and the installer must still
+/// be able to register/repair themselves.
+unsafe fn caller_is_product() -> bool {
+    let caller = unsafe { wdk_sys::ntddk::IoGetCurrentProcess() };
+    let name = unsafe { flt::PsGetProcessImageFileName(caller.cast::<c_void>()) };
+    if name.is_null() {
+        return false;
+    }
+    let field = unsafe { core::slice::from_raw_parts(name, IMAGE_NAME_BYTES) };
+    is_our_image(field) || is_worker_image(field)
+}
+
+/// Refuse writes/deletes to this product's own service keys from any image but
+/// the product's. The registry key is the layer that decides whether the SCM
+/// starts the service and whether the driver loads, so protecting only the SCM
+/// object was not enough.
+unsafe fn blocked_self_service(
+    class: i32,
+    argument2: *mut c_void,
+    path: &mut [u16],
+) -> bool {
+    if class != flt::REG_NT_DELETE_KEY
+        && class != flt::REG_NT_SET_VALUE_KEY
+        && class != flt::REG_NT_PRE_CREATE_KEY_EX
+    {
+        return false;
+    }
+    if unsafe { caller_is_product() } {
+        return false;
+    }
+    let units = match class {
+        flt::REG_NT_SET_VALUE_KEY => {
+            let info = argument2.cast::<flt::RegSetValueKeyInformation>();
+            if info.is_null() {
+                return false;
+            }
+            unsafe {
+                named_value_path((*info).object, (*info).value_name, path)
+            }
+        }
+        flt::REG_NT_PRE_CREATE_KEY_EX => {
+            let info = argument2.cast::<flt::RegCreateKeyInformation>();
+            if info.is_null() {
+                return false;
+            }
+            unsafe { copy_counted_string((*info).complete_name, path) }
+        }
+        flt::REG_NT_DELETE_KEY => {
+            let info = argument2.cast::<flt::RegDeleteKeyInformation>();
+            if info.is_null() {
+                return false;
+            }
+            unsafe { key_object_path((*info).object, path) }
+        }
+        _ => None,
+    };
+    let Some(units) = units else {
+        return false;
+    };
+    let key = &path[..units];
+    contains_ascii_ci(key, "\\wenleavservice") || contains_ascii_ci(key, "\\wenleavfilter")
+}
+
 unsafe extern "system" fn registry_notify(
     _callback_context: *mut c_void,
     argument1: *mut c_void,
@@ -1287,6 +1361,10 @@ unsafe extern "system" fn registry_notify(
     // The association gate is deterministic and must not depend on whether the
     // service is currently available; run it before any early return.
     let guarded_class = argument1 as usize as i32;
+    let mut self_key = [0u16; MAX_PATH_UNITS];
+    if unsafe { blocked_self_service(guarded_class, argument2, &mut self_key) } {
+        return STATUS_ACCESS_DENIED;
+    }
     if guarded_class == flt::REG_NT_SET_VALUE_KEY
         || guarded_class == flt::REG_NT_PRE_CREATE_KEY_EX
     {
@@ -1912,7 +1990,19 @@ unsafe extern "system" fn instance_setup(
 /// closed before the filter is unregistered because a client still connected to
 /// a filter that is going away is a client that can call back into a
 /// registration this driver has released.
-extern "system" fn filter_unload(_flags: u32) -> NtStatus {
+extern "system" fn filter_unload(flags: u32) -> NtStatus {
+    // `FLTFL_FILTER_UNLOAD_SHUTDOWN`: the machine is going down and refusing
+    // here would leave the filter attached while Windows tears it out. Every
+    // other unload must have been authorized by the service after Hello.
+    const FLTFL_FILTER_UNLOAD_SHUTDOWN: u32 = 0x0000_0001;
+    const STATUS_ACCESS_DENIED: NtStatus = 0xC000_0022u32 as i32;
+    if flags & FLTFL_FILTER_UNLOAD_SHUTDOWN == 0
+        && !UNLOAD_AUTHORIZED.swap(false, Ordering::AcqRel)
+    {
+        return STATUS_ACCESS_DENIED;
+    }
+    UNLOAD_AUTHORIZED.store(false, Ordering::Release);
+
     let port = SERVER_PORT.swap(core::ptr::null_mut(), Ordering::AcqRel);
     if !port.is_null() {
         // SAFETY: `port` came out of `SERVER_PORT`, which only `create_port`

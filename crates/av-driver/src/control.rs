@@ -473,6 +473,9 @@ unsafe extern "system" fn control_dispatch(irp: *mut IRP) -> i32 {
         };
         crate::allow_memory_caller(request.process_id, request.allow != 0);
         status = STATUS_SUCCESS;
+    } else if code == av_driver_proto::ioctl::IOCTL_ALLOW_FILTER_UNLOAD {
+        crate::allow_filter_unload();
+        status = STATUS_SUCCESS;
     }
     unsafe {
         (*irp).IoStatus.Anonymous.Status = status;
