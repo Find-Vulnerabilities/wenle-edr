@@ -29,6 +29,7 @@ pub mod rootkit;
 pub mod rules;
 pub mod scan;
 pub mod service;
+pub mod uninstall;
 pub mod update;
 
 use std::path::{Path, PathBuf};

@@ -89,6 +89,13 @@ pub enum Command {
     /// Install, remove, start and stop the background service, and ask it what
     /// it is doing.
     Service(ServiceArgs),
+    /// Remove Wenle EDR from this machine after Windows Hello authorization.
+    ///
+    /// The service and filter intentionally refuse administrator STOP/DELETE.
+    /// This command is the authorized path: it asks Windows Hello, writes the
+    /// one-shot STOP authorization, stops the service, and then lets a SYSTEM
+    /// task remove the service, driver and installation.
+    Uninstall(UninstallArgs),
     /// Put this product into Windows itself: the right-click scan verbs, the
     /// AMSI provider that examines script before a host runs it, Windows
     /// Defender's real-time monitoring, and the kernel driver.
@@ -852,6 +859,20 @@ pub struct MemoryArgs {
 pub struct ServiceArgs {
     #[command(subcommand)]
     pub command: ServiceCommand,
+}
+
+/// Arguments for the Windows Hello-authorized uninstall.
+#[derive(Debug, ClapArgs)]
+pub struct UninstallArgs {
+    /// Also delete quarantine, logs and rules under ProgramData.
+    ///
+    /// Off by default: quarantined files and logs are user data, and deleting
+    /// them is a separate decision from removing the program.
+    #[arg(long)]
+    pub purge_data: bool,
+    /// Internal second stage, run by the SYSTEM scheduled task.
+    #[arg(long, hide = true)]
+    pub apply_system: bool,
 }
 
 /// What can be done to the service.

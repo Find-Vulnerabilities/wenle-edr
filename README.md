@@ -263,24 +263,57 @@ release notes describe.
 ## Uninstall
 
 The service is deliberately protected: its service DACL rejects administrator
-STOP/DELETE, and its registry key rejects `Start` writes. Use the product's
-Windows Hello/TPM authorization for the stop, then let a SYSTEM task remove the
-service (the service DACL intentionally refuses administrator DELETE):
+STOP/DELETE and WRITE_DAC, and its registry key rejects `Start` writes. The
+authorized removal path is part of the product and asks Windows Hello/TPM:
 
 ```powershell
 # elevated PowerShell; Windows Hello prompt is expected
+wenle uninstall
+
+# or, from a release tree:
 .\tools\uninstall-wenle.ps1
 ```
 
-The script:
+`wenle uninstall`:
 
-1. calls `wenle auth stop` (Windows Hello/TPM),
-2. runs `wenle service remove` from a temporary SYSTEM scheduled task,
-3. removes the watchdog, shell/startup/notification integrations and driver,
-4. deletes `C:\WenleAV`.
+1. asks Windows Hello/TPM and writes the one-shot STOP authorization,
+2. stops the service through that authorization (an ordinary SCM stop has none
+   and is refused),
+3. copies its helper to `%TEMP%` and runs the removal as SYSTEM,
+4. removes the service, driver registration, shell/startup/notification
+   integrations and `C:\WenleAV`.
+
+SYSTEM retains full control of the service object for this path; administrators
+still have no STOP, DELETE or WRITE_DAC. The system DACL is the authorization
+boundary, not a hidden password.
 
 `C:\ProgramData\WenleAV` is kept because it holds quarantine, logs and rules.
-Remove it separately only after deciding what to do with quarantined files.
+Pass `--purge-data` only after deciding what to do with quarantined files:
+
+```powershell
+wenle uninstall --purge-data
+```
+
+A loaded filter image can remain mapped until the next reboot. The uninstall
+removes its registration and schedules the installation directory for deletion;
+reboot if `fltmc filters` still lists `WenleAvFilter`.
+
+### Recovery for builds before the Hello uninstall path
+
+A build whose service DACL removed `WRITE_DAC` from both administrators **and**
+SYSTEM cannot be opened through the service API at all. Its registry key is
+still owned by Administrators, which is the recovery seam:
+
+```powershell
+# elevated PowerShell
+.\tools\recover-uninstall-wenle.ps1 -WhatIf   # show the plan
+.\tools\recover-uninstall-wenle.ps1 -Reboot   # disable keys, schedule cleanup, reboot
+```
+
+The script sets both service keys to `Start=4`, deletes the SCM keys, registers
+a one-shot SYSTEM startup cleanup, and reboots. It is an emergency path for
+already-broken installs, not the normal uninstall; current packages use
+`wenle uninstall` and Windows Hello.
 
 The registry hardening is applied by `install-wenle.ps1` and can be checked with
 `tools\harden-service-acl.ps1 -TestOnly`. It is not an absolute boundary against

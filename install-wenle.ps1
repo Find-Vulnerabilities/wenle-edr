@@ -302,7 +302,10 @@ function Protect-ConfigurationAcl {
 function Protect-ServiceDacl {
     # Stop an administrator from deleting the service object outright. The
     # ordinary stop/change surface stays; DELETE and WRITE_DAC do not.
-    $sddl = 'D:(A;;CCLCSWRPDTLOCRRC;;;SY)(A;;CCLCSWRPDTLOCRRC;;;BA)S:(AU;FA;CCDCLCSWRPWPDTLOCRSDRCWDWO;;;WD)'
+    # SYSTEM keeps full control: it is the only account the authorized uninstall
+    # task runs under. Administrators get query/start but no STOP, DELETE or
+    # WRITE_DAC.
+    $sddl = 'D:(A;;GA;;;SY)(A;;CCLCSWRPDTLOCRRC;;;BA)S:(AU;FA;CCDCLCSWRPWPDTLOCRSDRCWDWO;;;WD)'
     foreach ($name in 'WenleAvService', 'WenleAvFilter') {
         & sc.exe sdset $name $sddl | Out-Null
         if ($LASTEXITCODE -ne 0) {

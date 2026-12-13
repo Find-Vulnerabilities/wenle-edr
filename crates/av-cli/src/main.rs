@@ -125,6 +125,9 @@ fn main() -> std::process::ExitCode {
         Command::Allow(allow) => commands::allow::run(allow, &globals, &context),
     Command::Rootkit(rootkit) => commands::rootkit::run(rootkit, &globals, &context),
     Command::Service(service) => commands::service::run(&service.command, &globals, &context),
+        Command::Uninstall(uninstall) => {
+            commands::uninstall::run(uninstall, &globals, &context)
+        }
         Command::Integrate(integrate) => commands::integrate::run(&integrate.command, &globals, &context),
         Command::Protect(protect) => commands::protect::run(&protect.command, &globals, &context),
         Command::Update(update) => commands::update::run(&update.command, &globals, &context),
